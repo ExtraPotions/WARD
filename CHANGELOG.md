@@ -1,3 +1,8 @@
+## 3.13.1 - 2026-12-01
+
+- Old settings saved in a page are read only on the stores WARD names, and at most five copies per site are kept.
+- Built on Core 3.19.1.
+
 ## 3.13.0 - 2026-12-01
 
 - Drag the menu's left edge to set its width; double-click the edge, or choose a Menu Size, to go back.

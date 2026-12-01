@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.13.0
+// @version      3.13.1
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["Drag the menu's left edge to set its width; double-click the edge, or choose a Menu Size, to go back.","Larger switches on touch screens, and text fields no longer make iPad zoom in.","Update cards stay open while you use them, and their title says which card it is.","Built on Core 3.19.0."]
+// WARD notes: ["Old settings saved in a page are read only on the stores WARD names, and at most five copies per site are kept.","Built on Core 3.19.1."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -60,7 +60,8 @@ const EXP = Object.create(null);
 // runs until this gate passes: on the stores named in the metadata it passes at once, and on any other page only
 // when the parsed page is a Shopify storefront. Shopify checkout and embedded frames never pass.
 const wardGate = (storeHosts, run) => {
-  if (storeHosts.includes(location.hostname)) { run(); return; }
+  // EXP.storeHost: only the named stores can hold settings an older WARD wrote into the page (see settings.js).
+  if (storeHosts.includes(location.hostname)) { EXP.storeHost = true; run(); return; }
   if (window.top !== window.self || /\/checkouts?\//.test(location.pathname)) return;
   const check = () => { if (document.querySelector('#shopify-features,meta[name="shopify-digital-wallet"],meta[name="shopify-checkout-api-token"]')) run(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check, { once: true });
@@ -638,13 +639,16 @@ const ExtraPotionsDiagnostics = (() => {
   const entries = [], hooks = [], registrations = new Map();
   const startedAt = new Date().toISOString();
   let omitted = 0, recording = false, active = true;
-  const redact = value => String(value)
+  // Cut before matching: a page can log any amount of text, and every pattern below runs on it.
+  const redact = value => String(value).slice(0, 4000)
     .replace(/https?:\/\/[^\s"<>]+/gi, '[url]')
-    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+    .replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.[a-z]{2,24}/gi, '[email]')
     .replace(/\b(Bearer|OAuth)\s+\S+/gi, '$1 [redacted]')
     .replace(/\b(token|password|secret|authorization|cookie)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
     .replace(/\b\d{3}-\d{7}-\d{7}\b/g, '[order-id]')
     .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '[opaque-id]')
+    // Twitch's sign-in token (30 lowercase letters and digits) and 32-digit hex device IDs.
+    .replace(/\b(?:[a-z0-9]{30}|[a-f0-9]{32})\b/g, '[opaque-id]')
     .slice(0, 2000);
   // Error messages quote the selectors, JSON and paths they failed on. For messages only (not every report string,
   // and not stacks below their first line): quoted text goes unless it is one identifier such as a property name,
@@ -2677,7 +2681,7 @@ const ExpLauncherFlyout = (() => {
 // exp-core owns shared UI, launcher, diagnostics, update, and coordination behavior.
 const ExtraPotionsCore = (() => {
   'use strict';
-  const version = '3.19.0';
+  const version = '3.19.1';
   const sourceVersion = version; // Backward-compatible alias for Core's own foundation version.
   const SUPPORT_URL = 'https://ko-fi.com/expdare';
   const protocol = 'exp-core-coordination-v1';
@@ -5627,14 +5631,19 @@ EXP.Settings = (() => {
     GM_setValue(storageKey,ExtraPotionsCore.cloneSettings(value));
     if(!same(GM_getValue(storageKey,undefined),value))throw Error('Settings were not saved. Retry saving.');
   }
-  function pageCopy(storageKey){try{return localStorage.getItem(storageKey);}catch{return null;}}
+  // Settings an older WARD kept in the page's own storage. Only the named stores can hold one; anywhere else (a
+  // Shopify storefront, or a page that only claims to be one) that storage belongs to the page, so WARD neither
+  // takes settings from it nor archives it. Oversized text is ignored, and at most a few distinct copies are kept.
+  const LEGACY_MAX=64*1024,LEGACY_COPIES=5;
+  function pageCopy(storageKey){if(!EXP.storeHost)return null;try{const text=localStorage.getItem(storageKey);return typeof text==='string'&&text.length<=LEGACY_MAX?text:null;}catch{return null;}}
   // Preserve the exact legacy bytes in isolated storage before removing a page-readable copy.
   function archivePageCopy(storageKey) {
     const text=pageCopy(storageKey);if(text===null)return;
     const backup=key('page-settings-backup:'+encodeURIComponent(location.origin||location.hostname));
     const previous=typeof GM_getValue==='function'?GM_getValue(backup,[]):[];
     const copies=Array.isArray(previous)?previous:[];
-    managerWrite(backup,copies.includes(text)?copies:[...copies,text]);
+    // The current copy moves to the end before the oldest are dropped, so it is always kept before the page original goes.
+    managerWrite(backup,[...copies.filter(copy=>copy!==text),text].slice(-LEGACY_COPIES));
     localStorage.removeItem(storageKey);
   }
   function read(name) {
@@ -8205,12 +8214,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.13.0';
+EXP.VERSION = '3.13.1';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.13.0': ["Drag the menu's left edge to set its width; double-click the edge, or choose a Menu Size, to go back.","Larger switches on touch screens, and text fields no longer make iPad zoom in.","Update cards stay open while you use them, and their title says which card it is.","Built on Core 3.19.0."],
+    '3.13.1': ["Old settings saved in a page are read only on the stores WARD names, and at most five copies per site are kept.","Built on Core 3.19.1."],
+    '3.13.0': [],
     '3.12.9': [],
     '3.12.8': [],
     '3.12.7': [],
@@ -9194,7 +9204,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.13.0';
+EXP.VERSION = '3.13.1';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;
