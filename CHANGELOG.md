@@ -1,3 +1,8 @@
+## 3.12.9 - 2026-11-30
+
+- Licensed under the MIT License.
+- Built on Core 3.18.4.
+
 ## 3.12.8 - 2026-11-25
 
 - The store theme uses charcoal with WARD's green instead of Slate Blue.

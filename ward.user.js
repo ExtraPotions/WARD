@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.12.8
+// @version      3.12.9
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -9,7 +9,7 @@
 // @tag          dark-patterns
 // @tag          privacy
 // @author       expDARE
-// @license      PolyForm-Noncommercial-1.0.0
+// @license      MIT
 // @homepageURL  https://github.com/ExtraPotions/WARD
 // @supportURL   https://github.com/ExtraPotions/WARD/issues
 // @updateURL    https://github.com/ExtraPotions/WARD/releases/latest/download/ward.user.js
@@ -39,6 +39,19 @@
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
 
+// Copyright (c) 2026 expDARE
+// MIT License. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+// associated documentation files (the "Software"), to deal in the Software without restriction, including without
+// limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+// Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+// the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+// THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+// TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
 (() => {
 'use strict';
 const EXP = Object.create(null);
@@ -53,6 +66,18 @@ const wardGate = (storeHosts, run) => {
   else check();
 };
 wardGate(["www.amazon.com","www.walmart.com","www.ebay.com","cart.ebay.com","pay.ebay.com","www.etsy.com","www.target.com","target.com","www.bestbuy.com","bestbuy.com"], () => {
+// Copyright (c) 2026 expDARE
+// MIT License. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+// associated documentation files (the "Software"), to deal in the Software without restriction, including without
+// limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+// Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+// the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+// THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+// TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
 // Native exp-core foundation. Shared UI primitives are owned and maintained here.
 const CoreFoundation = (() => {
 const THEME_MODES = Object.freeze(['light', 'dark', 'system']);
@@ -2535,7 +2560,7 @@ const ExpLauncherFlyout = (() => {
 // exp-core owns shared UI, launcher, diagnostics, update, and coordination behavior.
 const ExtraPotionsCore = (() => {
   'use strict';
-  const version = '3.18.3';
+  const version = '3.18.4';
   const sourceVersion = version; // Backward-compatible alias for Core's own foundation version.
   const SUPPORT_URL = 'https://ko-fi.com/expdare';
   const protocol = 'exp-core-coordination-v1';
@@ -7981,10 +8006,11 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.12.8';
+EXP.VERSION = '3.12.9';
 
 EXP.ReleaseNotes = (() => {
   const notes = Object.freeze({
+    '3.12.9': ["Licensed under the MIT License.","Built on Core 3.18.4."],
     '3.12.8': ["The store theme uses charcoal with WARD's green instead of Slate Blue.","Built on Core 3.18.3."],
     '3.12.7': ["Removed hovertips that only repeated a control's label.","Built on Core 3.18.2."],
     '3.12.6': ["WARD now ships as readable code instead of minified, so problems are easier to find and fix.","On Reddit, the WARD tab sits on the right edge of the window with the other product tabs."],
@@ -8968,7 +8994,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.12.8';
+EXP.VERSION = '3.12.9';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;
