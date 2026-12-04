@@ -1,3 +1,9 @@
+## 3.13.2 - 2026-12-03
+
+- Switching from Dark to Light restores readable store text on elements whose inline background colour was adjusted.
+- Inline !important overrides are tracked weakly so removed page elements are freed cleanly.
+- Built on Core 3.19.2.
+
 ## 3.13.1 - 2026-12-01
 
 - Old settings saved in a page are read only on the stores WARD names, and at most five copies per site are kept.
