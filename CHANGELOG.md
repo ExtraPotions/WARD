@@ -1,3 +1,8 @@
+## 3.13.3 - 2026-12-11
+
+- Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.
+- WARD's own labels on store pages match Dark mode and are easier to read.
+
 ## 3.13.2 - 2026-12-03
 
 - Switching from Dark to Light restores readable store text on elements whose inline background colour was adjusted.
