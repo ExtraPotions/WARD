@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.13.2
+// @version      3.13.3
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["Switching from Dark to Light restores readable store text on elements whose inline background colour was adjusted.","Inline !important overrides are tracked weakly so removed page elements are freed cleanly.","Built on Core 3.19.2."]
+// WARD notes: ["Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.","WARD's own labels on store pages match Dark mode and are easier to read."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -6926,8 +6926,11 @@ EXP.SiteColor = (() => {
 
   function ensureContrast(candidate, backgroundValue, theme, minimum = 4.5) {
     const bg = parse(backgroundValue);
-    let fg = parse(candidate);
-    if (!bg || !fg || contrastRatio(fg, bg) >= minimum) return candidate;
+    const fg = parse(candidate);
+    if (!bg || !fg) return candidate;
+    const effective = fg.a < 0.999 ? composite(fg, bg) : fg;
+    if (contrastRatio(effective, bg) >= minimum) return candidate;
+    const start = rgba({ ...effective, a: 1 });
     const light = parse(theme.text || '#ffffff');
     const dark = parse(theme.page || '#000000');
     const lightRatio = light ? contrastRatio(light, bg) : 0;
@@ -6938,8 +6941,8 @@ EXP.SiteColor = (() => {
     // plain white or black is the furthest any text can go.
     if (Math.max(lightRatio, darkRatio) < minimum) target = contrastRatio(parse('#ffffff'), bg) >= contrastRatio(parse('#000000'), bg) ? '#ffffff' : '#000000';
     let best = target;
-    for (let step = 1; step <= 10; step += 1) {
-      const mixed = mix(candidate, target, step / 10);
+    for (let step = 1; step <= 20; step += 1) {
+      const mixed = mix(start, target, step / 20);
       best = mixed;
       if (contrastRatio(mixed, bg) >= minimum) break;
     }
@@ -6958,7 +6961,7 @@ EXP.SiteColor = (() => {
   }
 
 
-  return Object.freeze({parse,rgba,luminance,saturation,contrastRatio,mix,background,foreground,ensureContrast});
+  return Object.freeze({parse,rgba,luminance,saturation,contrastRatio,mix,composite,background,foreground,ensureContrast});
 })();
 
 // WARD's colour engine: recolours a store by rewriting its stylesheet rules instead of reading each element.
@@ -6981,14 +6984,17 @@ EXP.SiteRules = (() => {
   // A shorthand holding var() leaves its longhands empty, so it is re-emitted whole.
   const SHORTHANDS = new Map([['background', BG], ['border', LINE], ['border-color', LINE], ['border-top', LINE], ['border-right', LINE], ['border-bottom', LINE], ['border-left', LINE], ['outline', LINE]]);
   const KEYWORD = /^(inherit|initial|unset|revert|revert-layer|transparent|currentcolor|none|auto)$/i;
-  const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^()]*\)/gi;
+  const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\([^()]*\)/gi;
   const CHANNELS = /^(\d{1,3})(\s*,\s*|\s+)(\d{1,3})\2(\d{1,3})$/;
   const LINK = /(^|[\s>+~,(])a(?=[.:#\[\s,>+~)]|$)/i;
   // Rules aimed at pictures keep the store's colours: a product photo needs its own white plate.
   const MEDIA = /(^|[\s>+~,(])(img|picture|video|canvas)(?=[.:#\[\s,>+~)]|$)/i;
   const CONTROL = /(^|[\s>+~,(])(button|select)(?=[.:#\[\s,>+~)]|$)|\[role=["']?button/i, FIELD = /(^|[\s>+~,(])(input|textarea)(?=[.:#\[\s,>+~)]|$)/i;
 
-  const BUTTON = /(^|[\s>+~,(])(button)(?=[.:#\[\s,>+~)]|$)|\[role=["']?button|[.#][\w-]*(?:button|btn)/i, KINDS = [LINK, MEDIA, CONTROL, FIELD, BUTTON];
+  const BUTTON = /(^|[\s>+~,(])(button)(?=[.:#\[\s,>+~)]|$)|\[role=["']?button|[.#][\w-]*(?:button|btn)/i;
+  const BADGE = /[.#][\w-]*(?:badge|pill|chip|tag)\b/i;
+  const SWATCH = /swatch/i;
+  const KINDS = [LINK, MEDIA, CONTROL, FIELD, BUTTON, BADGE];
   // Splits a selector list at its top-level commas.
   function splitList(text) {
     const parts = []; let depth = 0, quote = '', start = 0;
@@ -7019,15 +7025,50 @@ EXP.SiteRules = (() => {
   const clear = color => !color || color.a < .001;
   const withAlpha = (value, alpha) => { const c = C.parse(value); return c && alpha < .999 ? C.rgba({ ...c, a: alpha }) : value; };
   // A saturated fill (a purchase button, a deal badge) is the store's meaning, not its chrome: it stays.
-  const kept = color => !clear(color) && !neutral(color) && C.luminance(color) < .8;
+  // Washed-out pastel tints (lightness > .65, saturation < .32) are treated as structural surfaces so dark mode
+  // never leaves bright pastel cards under light text.
+  const kept = color => !clear(color) && !neutral(color) && C.luminance(color) < .8 && !(C.luminance(color) > .65 && C.saturation(color) < .32);
+
+  // Neutral control hover and worst-case text/border contrast baselines for the active palette.
+  const hoverSurface = () => palette.mode === 'dark' ? C.mix(palette.raised, palette.text, .07) : C.mix(palette.raised, palette.panel, .45);
+  const textSurface = () => palette.mode === 'dark' ? hoverSurface() : palette.raised;
+  // What a translucent fill (a 10% red badge tint) really looks like: text is judged on this, not on the pure hue.
+  const seen = c => c.a < .999 ? { ...C.composite(c, C.parse(textSurface())), a: 1 } : c;
+  // Text for a fill the store keeps. A translucent one can sit on the page or on a raised card, so the colour that reads on both wins.
+  const textOn = (value, c) => {
+    if (c.a >= .999) return C.ensureContrast(value, C.rgba(c), theme, 4.5);
+    const fills = [palette.bg, textSurface()].map(surface => C.rgba(C.composite(c, C.parse(surface))));
+    const worst = text => Math.min(...fills.map(fill => C.contrastRatio(text, fill)));
+    return [...fills.map(fill => C.ensureContrast(value, fill, theme, 4.5)), '#000000', '#ffffff'].reduce((best, text) => worst(best) < 4.5 && worst(text) > worst(best) ? text : best);
+  };
+  // Dark lifts every icon colour that would be lost; Light only adjusts neutral ones, so gold stars stay gold.
+  const iconPaint = (c, value) => palette.mode === 'dark' ? C.ensureContrast(neutral(c) ? palette.text : value, textSurface(), theme, 4.5) : neutral(c) ? C.ensureContrast(palette.text, palette.raised, theme, 3) : value;
+  // A fill tells what it holds how to look on it: LABEL is the text colour a protected button passes down, reset by any
+  // fill nested inside it; ASIS (set but empty) lets text and icons on a fill the store keeps stay as the store drew them.
+  // Both read FILL on the element that has the fill: a rule that later takes the fill away (a hover, an outline variant) only
+  // empties FILL, which undoes both there and means nothing on a transparent part inside the button.
+  const LABEL = PREFIX + 'label', ASIS = PREFIX + 'asis', FILL = PREFIX + 'fill', BARE = PREFIX + 'bare';
+  const paintOn = (property, own, lifted, important = '') => `${PREFIX}own-${property}:var(${ASIS}) ${own}${important};${property}:var(${PREFIX}own-${property}, ${lifted})${important}`;
+  const controlBorder = () => C.ensureContrast(palette.line, palette.raised, theme, 3);
 
   // A kept fill whose text is set by some other rule (a coloured header with links inside) cannot keep the
-  // store's exact shade: that text is recoloured for the palette, so the fill is moved, hue intact, to the
-  // side of the palette where recoloured text stays readable.
+  // store's exact shade: that text is recoloured for the palette, so the fill is moved, hue intact, until
+  // primary text (>= 7:1), muted text (>= 4.5:1), accent links (>= 4.5:1), and any foreground mapped against
+  // textSurface() all read cleanly on it.
   function fit(c) {
-    const dark = palette.mode === 'dark', toward = dark ? palette.bg : palette.panel, ok = l => dark ? l <= .18 : l >= .55;
-    let value = C.rgba({ ...c, a: 1 });
-    for (let step = 1; step <= 10 && !ok(C.luminance(C.parse(value))); step++) value = C.mix(C.rgba({ ...c, a: 1 }), toward, step / 10);
+    const dark = palette.mode === 'dark', toward = dark ? palette.bg : palette.panel;
+    const limit = C.luminance(C.parse(textSurface()));
+    const ok = val => C.contrastRatio(palette.text, val) >= 7
+      && C.contrastRatio(palette.muted, val) >= 4.5
+      && C.contrastRatio(palette.accent, val) >= 4.5
+      && (dark ? C.luminance(C.parse(val)) <= limit : C.luminance(C.parse(val)) >= limit);
+    const solid = C.rgba({ ...c, a: 1 });
+    if (ok(solid)) return withAlpha(solid, c.a);
+    let value = toward;
+    for (let step = 1; step <= 20; step++) {
+      value = C.mix(solid, toward, step / 20);
+      if (ok(value)) break;
+    }
     return withAlpha(value, c.a);
   }
   // `flag`: for text, the rule targets a link; for a fill, the same rule also sets its own text colour.
@@ -7040,8 +7081,8 @@ EXP.SiteRules = (() => {
       return mapped ? `rgba(${Math.round(mapped.r)}, ${Math.round(mapped.g)}, ${Math.round(mapped.b)}, 0)` : token;
     }
     if (role === BG) return kept(c) ? (flag ? token : fit(c)) : withAlpha(C.background(C.rgba({ ...c, a: 1 }), theme, palette.bg), c.a);
-    if (role === FG) return accent && !kept(c) ? palette.accent : C.foreground(token, theme, palette.panel);
-    if (role === LINE) return neutral(c) ? withAlpha(palette.line, c.a) : token;
+    if (role === FG) return accent && !kept(c) ? palette.accent : C.foreground(token, theme, textSurface());
+    if (role === LINE) return neutral(c) ? withAlpha(controlBorder(), c.a) : withAlpha(C.ensureContrast(C.rgba({ ...c, a: 1 }), palette.raised, theme, 3), c.a);
     // Shadows: retailers use huge light shadows as backdrops; ordinary dark depth shadows stay.
     return neutral(c) && C.luminance(c) > .6 ? withAlpha(C.background(C.rgba({ ...c, a: 1 }), theme, palette.bg), c.a) : token;
   }
@@ -7054,7 +7095,7 @@ EXP.SiteRules = (() => {
     let out = '', plain = '';
     const flush = () => {
       if (!plain) return;
-      out += plain.replace(/url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)]*)\s*\)|#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\([^()]*\)|(?<![-\w#.])[a-z]{3,22}(?![-\w(])/gi, token => {
+      out += plain.replace(/url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)]*)\s*\)|#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color)a?\([^()]*\)|(?<![-\w#.])[a-z]{3,22}(?![-\w(])/gi, token => {
         // A colour name (white, in a gradient) counts; any other word (solid, inset, to, right) does not.
         if (/^[a-z]+$/i.test(token)) return named(token) ? mapColor(token, role, accent) : token;
         if (!/^url\(/i.test(token)) return mapColor(token, role, accent);
@@ -7096,11 +7137,16 @@ EXP.SiteRules = (() => {
 
   // The colour a var(--name, fallback) has on the page root, or null when it is not a plain colour.
   let rootStyle = null;
+  const rootValue = name => (rootStyle ||= getComputedStyle(document.documentElement)).getPropertyValue(name).trim();
   function rootColor(value) {
     const match = /^var\(\s*(--[\w-]+)\s*(?:,\s*([^()]+|[a-z]+\([^()]*\)))?\)$/i.exec(value.trim());
     if (!match) return null;
-    rootStyle ||= getComputedStyle(document.documentElement);
-    return color(rootStyle.getPropertyValue(match[1]).trim()) || color((match[2] || '').trim());
+    return color(rootValue(match[1])) || color((match[2] || '').trim());
+  }
+  // An icon colour named by a page variable stays as written when that colour needs no change (gold stars).
+  function iconVariable(value, base) {
+    const c = rootColor(value), plain = c && C.rgba(c);
+    return c && !neutral(c) && iconPaint(c, plain) === plain ? value : mapValue(value, FG, base);
   }
   // The store's own colour facts (EXP.Retailer.theme): chrome that keeps its colours in Light, drawings to invert in Dark.
   const storeTheme = () => EXP.Retailer.theme?.() || null;
@@ -7119,18 +7165,30 @@ EXP.SiteRules = (() => {
     // In Light, the store's own chrome rules are re-emitted exactly as written (cascade order intact).
     const keep = palette.mode === 'light' && !!storeTheme()?.keepInLight?.test(selector);
     let pending = false;
-    const fillValue = css.getPropertyValue('background-color'), textValue = css.getPropertyValue('color');
+    const fillValue = css.getPropertyValue('background-color') || css.getPropertyValue('background'), textValue = css.getPropertyValue('color');
     // Stores often name their button colours as page-wide variables; those are read from the page.
     const own = color(fillValue) || rootColor(fillValue), paired = isColor(textValue) || !!rootColor(textValue);
     const accent = LINK.test(selector), media = MEDIA.test(selector);
-    // Text on a picture belongs to the picture: a rule that draws an image, or light text laid over the page
-    // with no fill of its own (a caption on a photo), keeps the store's text colour.
-    const text = color(css.getPropertyValue('color'));
-    const artwork = /url\(/i.test(css.getPropertyValue('background-image')) || (/^(absolute|fixed)$/.test(css.getPropertyValue('position')) && clear(own) && text && C.luminance(text) > .8);
-    // A coloured button whose label is coloured by another rule keeps its exact colour, with a label to match.
-    const button = !keep && kept(own) && !paired && BUTTON.test(selector) ? (C.luminance(own) > .4 ? '#0f1111' : '#ffffff') : '';
+    // Text on a picture belongs to the picture: a rule that draws an image (light caption text, or a full
+    // cover photo in Dark mode), or light text laid over the page with no fill of its own, keeps its text colour.
+    const text = color(textValue) || rootColor(textValue);
+    const bgImg = css.getPropertyValue('background-image');
+    const isBgPhoto = /url\(/i.test(bgImg) && (palette.mode !== 'dark' || !text || C.luminance(text) > .45 || /cover|100%/i.test(css.getPropertyValue('background-size')));
+    const artwork = isBgPhoto || (/^(absolute|fixed)$/.test(css.getPropertyValue('position')) && clear(own) && text && C.luminance(text) > .8);
+    // A coloured button or badge keeps its fill with a readable label, and shields inner spans/links from
+    // separate dark-mode text rules that would otherwise paint light text onto a bright button.
+    const onFill = own && C.luminance(seen(own)) > .4 ? '#0f1111' : '#ffffff';
+    const labelled = BUTTON.test(selector) || BADGE.test(selector);
+    const button = !keep && kept(own) && !paired && BUTTON.test(selector) ? onFill : '';
+    // Kept exactly as the store wrote it; a page-variable fill elsewhere may hold text WARD recolours, so it is fitted instead.
+    const exact = !keep && kept(own) && !!(button || (paired && (isColor(fillValue) || labelled)));
+    const pairedFg = exact && paired && text ? textOn(C.rgba({ ...text, a: 1 }), own) : '';
+    const protectChildren = exact && labelled ? button || pairedFg : '';
+    const namedFill = /^var\(\s*(--[\w-]+)\s*\)$/.exec(fillValue), plainFill = namedFill ? rootValue(namedFill[1]) || fillValue : fillValue;
+    const bare = (own && clear(own)) || /^(transparent|none|initial|unset|rgba\([^)]*, 0\))/i.test(plainFill);
+    const filled = !bare && (own ? true : /var\(|gradient\(/i.test(fillValue + bgImg));
     // A plain (neutral) control is lifted off its surface, and a text field is set into it.
-    const controlFill = CONTROL.test(selector) ? (/:hover/.test(selector) ? C.mix(palette.raised, palette.text, .12) : palette.raised) : FIELD.test(selector) ? palette.inset : '';
+    const controlFill = CONTROL.test(selector) ? (/:hover/.test(selector) ? hoverSurface() : palette.raised) : FIELD.test(selector) ? palette.inset : '';
     for (let i = 0; i < css.length; i++) {
       const property = css[i];
       if (property.startsWith('--')) { if (!keep && !property.startsWith(PREFIX)) out.push(...mapVariable(property, css.getPropertyValue(property), base)); continue; }
@@ -7150,17 +7208,30 @@ EXP.SiteRules = (() => {
       }
       else if (KEYWORD.test(value) || media) next = value;
       else if (property === 'background-color' && controlFill && neutral(own) && !clear(own)) next = withAlpha(controlFill, own.a);
-      // Text set beside a kept fill belongs to that fill (white on a red button).
-      else if (role === FG && property !== 'fill' && property !== 'stroke' && (kept(own) || artwork)) next = value;
-      else if (property === 'background-color' && button) next = value;
-      else if (role === FG && (property === 'fill' || property === 'stroke')) { const c = color(value); next = c ? (neutral(c) ? C.ensureContrast(palette.text, palette.panel, theme, 3) : value) : value.includes('var(') ? mapValue(value, FG, base) : value; }
+      // Its own label follows the same switch, so it is recoloured if a later rule (a hover, a disabled state) takes the fill away.
+      else if (property === 'color' && pairedFg && own.a >= .9) { out.push(paintOn(property, pairedFg, mapValue(value, FG, base, accent), important)); continue; }
+      // Text set beside a kept fill belongs to that fill (white on a red button), upgraded if below 4.5:1.
+      else if (role === FG && property !== 'fill' && property !== 'stroke' && (exact || artwork)) next = pairedFg || value;
+      else if (property === 'background-color' && exact) next = value;
+      else if (role === FG && (property === 'fill' || property === 'stroke')) { const c = color(value); next = c ? iconPaint(c, value) : value.includes('var(') ? iconVariable(value, base) : value; if (next !== value) { out.push(paintOn(property, c && neutral(c) ? `var(${LABEL})` : value, next, important)); continue; } }
       else next = mapValue(value, role, base, role === BG ? paired : role === FG && property === 'color' && accent);
+      if (property === 'color' && next !== value && !filled && !exact && !artwork) { out.push(paintOn(property, value, next, important)); continue; }
       out.push(property + ':' + next + important);
     }
-    if (button) { out.push('color:' + button); out.after = `:is(${selector}) *{color:${button}!important}`; }
+    if (button) out.push(own.a >= .9 ? paintOn('color', button, palette.text) : 'color:' + button);
+    if (protectChildren) out.after = `:is(${selector}) *{color:var(${LABEL}, ${protectChildren})!important}`;
+    if (!keep && !media && (filled || bare)) {
+      const important = css.getPropertyPriority('background-color') || css.getPropertyPriority('background') ? '!important' : '';
+      const lifted = paired ? mapValue(textValue, FG, base, accent) : palette.text;
+      if (bare) out.push(`${FILL}:initial${important}`, ...(paired ? [`${BARE}:${lifted}${important}`] : []));
+      else if (exact && own.a >= .9) out.push(`${FILL}: ${important}`, `${PREFIX}on:var(${FILL}) ${protectChildren || pairedFg}${important}`, `${LABEL}:var(${PREFIX}on, var(${BARE}, ${lifted}))${important}`, `${ASIS}:var(${FILL})${important}`);
+      else out.push(`${LABEL}:${protectChildren || pairedFg || lifted}${important}`, `${ASIS}:initial${important}`);
+    }
     if (pending && !keep) for (const [shorthand, role] of SHORTHANDS) {
       const value = css.getPropertyValue(shorthand);
-      if (value && value.includes('var(')) out.push(shorthand + ':' + mapValue(value, role, base) + (css.getPropertyPriority(shorthand) ? '!important' : ''));
+      if (!value || !value.includes('var(')) continue;
+      const mapped = shorthand === 'background' && exact ? value : mapValue(value, role, base);
+      out.push(shorthand + ':' + mapped + (css.getPropertyPriority(shorthand) ? '!important' : ''));
     }
     return out;
   }
@@ -7242,8 +7313,10 @@ EXP.SiteRules = (() => {
     }
     stats.rules = rules;
     const p = palette;
-    const base = `${MARK}{}html{color-scheme:${p.mode};background-color:${p.bg}!important;color:${p.text}!important}body{background-color:${p.bg}!important;color:${p.text}!important}::selection{background:${p.line};color:${p.text}}:where(a[href]){color:${p.accent}}:where(a[href]) :where(p,h1,h2,h3,h4,h5,h6,li,dt,dd,figcaption){color:${p.text}}main{background-color:${p.bg}!important}${invertRules(p.mode)}`
-      + `[${INLINE}~="bg"]{background-color:var(${PREFIX}inline-bg)!important}[${INLINE}~="fg"]{color:var(${PREFIX}inline-fg)!important}[${INLINE}~="ln"]{border-color:var(${PREFIX}inline-ln)!important}[${INLINE}~="fill"]{fill:var(${PREFIX}inline-fill)!important}[${INLINE}~="stroke"]{stroke:var(${PREFIX}inline-stroke)!important}[${INLINE}~="blend"]{mix-blend-mode:normal!important}[${NATIVE}]{color:var(${PREFIX}native-fg)!important}`;
+    // Icons the store theme inverts must stay default black, or the inversion would undo the new colour.
+    const defaultSvgFill = p.mode === 'dark' ? `:where(svg:not([fill]):not(:has([fill]))${(storeTheme()?.darkInvert || []).map(icon => `:not(${icon})`).join('')}){fill:currentColor}` : '';
+    const base = `${MARK}{}html{color-scheme:${p.mode};background-color:${p.bg}!important;color:${p.text}!important}body{background-color:${p.bg}!important;color:${p.text}!important}::selection{background:${p.line};color:${p.text}}:where(a[href]){${paintOn('color', `var(${LABEL})`, p.accent)}}:where(a[href]) :where(p,h1,h2,h3,h4,h5,h6,li,dt,dd,figcaption){${paintOn('color', `var(${LABEL})`, p.text)}}:where(input,textarea)::placeholder{color:${p.muted};opacity:1}${defaultSvgFill}main{background-color:${p.bg}!important}${invertRules(p.mode)}`
+      + `[${INLINE}~="bg"]{background-color:var(${PREFIX}inline-bg)!important}[${INLINE}~="bgi"]{background-image:var(${PREFIX}inline-bgi)!important}[${INLINE}~="fg"]{${paintOn('color', `var(${PREFIX}inline-own-fg)`, `var(${PREFIX}inline-fg)`, '!important')}}[${INLINE}~="ln"]{border-color:var(${PREFIX}inline-ln)!important}[${INLINE}~="bg"],[${INLINE}~="bgi"]{${LABEL}:var(${PREFIX}inline-fg, ${p.text})!important;${ASIS}:initial!important}[${INLINE}~="bare"]{${FILL}:initial!important}[${INLINE}~="held"]{${LABEL}:var(${PREFIX}inline-fg, var(${PREFIX}inline-held, ${p.text}))!important;${ASIS}:initial!important}[${INLINE}~="exact"]{${LABEL}:var(${PREFIX}inline-exact)!important;${ASIS}: !important}${['fill', 'stroke'].map(name => `[${INLINE}~="${name}"]{${paintOn(name, `var(${PREFIX}inline-own-${name})`, `var(${PREFIX}inline-${name})`, '!important')}}`).join('')}[${INLINE}~="blend"]{mix-blend-mode:normal!important}[${NATIVE}]{color:var(${PREFIX}native-fg)!important}`;
     const text = base + parts.join('');
     const html = document.documentElement;
     // Core's injection is used so the rules still apply where a page's policy blocks added <style> elements:
@@ -7266,6 +7339,10 @@ EXP.SiteRules = (() => {
     stats.builds++; stats.lastMs = Math.round(performance.now() - start); stats.maxMs = Math.max(stats.maxMs, stats.lastMs);
   }
 
+  // Empty colour swatches (product colour tiles/dots) carry semantic colour like a product photo and stay intact.
+  const isSwatch = node => !node.textContent?.trim() && !node.querySelector('img,svg,input,button')
+    && (SWATCH.test(String(node.className || '')) || SWATCH.test(String(node.parentElement?.className || '')) || SWATCH.test(node.getAttribute('data-test') || '') || SWATCH.test(node.getAttribute('aria-label') || ''));
+
   // Colours written on an element itself beat any stylesheet, so those few elements are handled one by one.
   function inlineColors(node) {
     const css = node.style;
@@ -7277,7 +7354,12 @@ EXP.SiteRules = (() => {
     // A small icon's shapes often carry their colour as a fill or stroke attribute.
     const shape = node instanceof SVGElement && isIcon(node.ownerSVGElement || node);
     const paints = shape ? [node.getAttribute('fill') || '', node.getAttribute('stroke') || ''] : ['', ''];
-    const source = [css.backgroundColor, css.color, css.borderColor || css.borderTopColor, css.mixBlendMode, ...paints].join('|');
+    const customVars = [];
+    for (let i = 0; i < css.length; i++) {
+      const prop = css[i];
+      if (prop.startsWith('--') && !prop.startsWith(PREFIX)) customVars.push([prop, css.getPropertyValue(prop)]);
+    }
+    const source = [css.backgroundColor, css.backgroundImage, css.color, css.borderColor || css.borderTopColor, css.mixBlendMode, ...paints, ...customVars.map(([k, v]) => `${k}=${v}`)].join('|');
     if (inlineSeen.get(node) === source + theme.id) return;
     inlineSeen.set(node, source + theme.id);
     const roles = [];
@@ -7291,25 +7373,74 @@ EXP.SiteRules = (() => {
       if (css.getPropertyPriority(property) !== 'important') { if (saved) held.delete(property); continue; }
       const original = saved && saved.mapped === current ? saved.value : current;
       const kind = role === BG ? color(original) : color(held.get('background-color')?.value || css.getPropertyValue('background-color'));
-      const mapped = original && !KEYWORD.test(original) && !(role === FG && kept(kind)) ? mapValue(original, role, location.href, role === BG && !!css.color) : '';
+      const mapped = original && !KEYWORD.test(original)
+        ? (role === FG && kept(kind) ? textOn(original, kind) : mapValue(original, role, location.href, role === BG && !!css.color))
+        : '';
       if (!mapped || mapped === original) { if (saved) { css.setProperty(property, saved.value, 'important'); held.delete(property); } continue; }
       if (current !== mapped) css.setProperty(property, mapped, 'important');
       held.set(property, { value: original, mapped: css.getPropertyValue(property) });
     }
     trackForced(node, held);
-    inlineSeen.set(node, [css.backgroundColor, css.color, css.borderColor || css.borderTopColor, css.mixBlendMode, ...paints].join('|') + theme.id);
     for (const [role, value] of [['fill', paints[0]], ['stroke', paints[1]]]) {
       const name = PREFIX + 'inline-' + role, c = color(value);
-      if (c && neutral(c)) { const next = C.ensureContrast(palette.text, palette.panel, theme, 3); roles.push(role); if (css.getPropertyValue(name) !== next) css.setProperty(name, next); }
+      const next = c ? iconPaint(c, value) : '';
+      const ownName = PREFIX + 'inline-own-' + role, asDrawn = next && next !== value ? (neutral(c) ? `var(${LABEL})` : value) : '';
+      if (next && next !== value) { roles.push(role); if (css.getPropertyValue(name) !== next) css.setProperty(name, next); }
       else if (css.getPropertyValue(name)) css.removeProperty(name);
+      if (css.getPropertyValue(ownName) !== asDrawn) asDrawn ? css.setProperty(ownName, asDrawn) : css.removeProperty(ownName);
     }
-    for (const [role, value] of [[BG, css.backgroundColor], [FG, css.color], [LINE, css.borderColor || css.borderTopColor]]) {
+    const swatch = isSwatch(node);
+    const inlineBgColor = color(css.backgroundColor);
+    for (const [role, value] of [[BG, swatch ? '' : css.backgroundColor], [FG, css.color], [LINE, css.borderColor || css.borderTopColor]]) {
       const name = PREFIX + 'inline-' + role;
       if (held.has(role === BG ? 'background-color' : role === FG ? 'color' : '')) { if (css.getPropertyValue(name)) css.removeProperty(name); continue; }
-      const next = value && !KEYWORD.test(value) && !(role === FG && kept(color(css.backgroundColor))) ? mapValue(value, role, location.href, role === BG && !!css.color) : '';
+      const next = value && !KEYWORD.test(value)
+        ? (role === FG && kept(inlineBgColor) ? textOn(value, inlineBgColor) : mapValue(value, role, location.href, role === BG && !!css.color))
+        : '';
       if (next && next !== value) { roles.push(role); if (css.getPropertyValue(name) !== next) css.setProperty(name, next); }
       else if (css.getPropertyValue(name)) css.removeProperty(name);
     }
+    const ownText = roles.includes(FG) && !inlineBgColor ? css.color : '', ownTextName = PREFIX + 'inline-own-fg';
+    if (css.getPropertyValue(ownTextName) !== ownText) ownText ? css.setProperty(ownTextName, ownText) : css.removeProperty(ownTextName);
+    // A coloured fill written on the element with its own text colour is kept, so it guides what it holds like a stylesheet fill.
+    const exactName = PREFIX + 'inline-exact', heldFill = color(held.get('background-color')?.value || css.backgroundColor), heldText = held.get('color')?.value || css.color;
+    const exactText = !swatch && kept(heldFill) && heldFill.a >= .9 && isColor(heldText) ? textOn(heldText, heldFill) : '';
+    if (exactText) roles.push('exact');
+    if (/^(transparent|rgba\([^)]*, 0\))$/i.test(css.backgroundColor)) roles.push('bare');
+    // An inline "!important" fill WARD replaced in place also resets the text colour passed down to it.
+    const heldName = PREFIX + 'inline-held', heldLabel = !exactText && held.has('background-color') ? held.get('color')?.mapped || '' : '';
+    if (!exactText && held.has('background-color')) roles.push('held');
+    if (css.getPropertyValue(heldName) !== heldLabel) heldLabel ? css.setProperty(heldName, heldLabel) : css.removeProperty(heldName);
+    if (css.getPropertyValue(exactName) !== exactText) exactText ? css.setProperty(exactName, exactText) : css.removeProperty(exactName);
+    // Inline gradients (without a separate background-color) must also follow the palette so light text never sits on a white gradient.
+    const bgiName = PREFIX + 'inline-bgi', bgiVal = css.backgroundImage;
+    if (bgiVal && /gradient\(/i.test(bgiVal)) {
+      const mappedBgi = mapValue(bgiVal, BG, location.href, !!css.color);
+      if (mappedBgi && mappedBgi !== bgiVal) { roles.push('bgi'); if (css.getPropertyValue(bgiName) !== mappedBgi) css.setProperty(bgiName, mappedBgi); }
+      else if (css.getPropertyValue(bgiName)) css.removeProperty(bgiName);
+    } else if (css.getPropertyValue(bgiName)) css.removeProperty(bgiName);
+    // Inline custom properties (e.g. style="--nds-marker-background-color:#f0f0f0;--nds-marker-color:#000")
+    // need mapped --exp-ward-* twins so rewritten stylesheet rules resolve them instead of falling back to light-mode values.
+    let mappedVars = false;
+    const skipFgVars = roles.includes(BG), activeVarProps = new Set();
+    for (const [varName, varVal] of customVars) {
+      for (const decl of mapVariable(varName, varVal, location.href)) {
+        const sep = decl.indexOf(':');
+        if (sep < 0) continue;
+        const prop = decl.slice(0, sep), val = decl.slice(sep + 1);
+        if (skipFgVars && prop.startsWith(PREFIX + FG + '-')) continue;
+        activeVarProps.add(prop);
+        if (css.getPropertyValue(prop) !== val) css.setProperty(prop, val);
+        mappedVars = true;
+      }
+    }
+    for (const prop of [...css]) {
+      if (prop.startsWith(PREFIX) && !prop.startsWith(PREFIX + 'inline-') && !prop.startsWith(PREFIX + 'native-') && !activeVarProps.has(prop)) {
+        css.removeProperty(prop);
+      }
+    }
+    if (mappedVars) roles.push('vars');
+    inlineSeen.set(node, [css.backgroundColor, css.backgroundImage, css.color, css.borderColor || css.borderTopColor, css.mixBlendMode, ...paints, ...customVars.map(([k, v]) => `${k}=${v}`)].join('|') + theme.id);
     // A background WARD moved can leave the store's text colour unreadable on it (Target's markers set their text
     // through a custom property), so that text is brought to contrast with the new background.
     if (roles.includes(BG) && !roles.includes(FG) && !held.has('color')) {
@@ -7411,13 +7542,17 @@ EXP.SiteRules = (() => {
     style?.remove(); style = null; signature = '';
     restoreForced(); inlineSeen = new WeakMap();
     for (const node of document.querySelectorAll(`[${NATIVE}]`)) { node.removeAttribute(NATIVE); node.style.removeProperty(PREFIX + 'native-fg'); }
-    for (const node of document.querySelectorAll(`[${INLINE}]`)) { node.removeAttribute(INLINE); for (const role of [BG, FG, LINE, 'fill', 'stroke']) node.style.removeProperty(PREFIX + 'inline-' + role); }
+    for (const node of document.querySelectorAll(`[${INLINE}]`)) {
+      node.removeAttribute(INLINE);
+      for (const prop of [...node.style]) if (prop.startsWith(PREFIX)) node.style.removeProperty(prop);
+    }
     const html = document.documentElement;
     if (html?.getAttribute('data-exp-site-colors') === 'ward') { html.removeAttribute('data-exp-site-colors'); delete html.dataset.expSitePalette; }
   }
   function start(mode) {
     const next = ExtraPotionsCore.sitePalette(mode, 'ward');
     if (running && palette && palette.id === next.id && palette.mode === next.mode) return;
+    if (running) { restoreForced(); inlineSeen = new WeakMap(); }
     palette = next;
     theme = { ...next, id: next.id + '-' + next.mode, page: next.bg, surface: next.panel, overlay: next.panel, input: next.inset };
     if (!running) {
@@ -7476,18 +7611,18 @@ EXP.Actions = (() => {
         min-height:28px!important;
         margin:4px 0!important;
         padding:5px 8px!important;
-        border:1px solid rgba(183,91,0,.38)!important;
+        border:1px solid rgba(138,75,0,.55)!important;
         border-radius:6px!important;
-        background:rgba(255,244,199,.72)!important;
-        color:#4a3518!important;
+        background:#fff4c7!important;
+        color:#3d2a10!important;
         box-shadow:none!important;
         font:600 11px/1.25 system-ui,sans-serif!important;
         cursor:pointer!important;
         text-align:left!important
       }
       .exp-ward-collapse:hover,.exp-ward-reprotect:hover{
-        background:rgba(255,244,199,.9)!important;
-        border-color:rgba(183,91,0,.6)!important
+        background:#ffec9e!important;
+        border-color:rgba(138,75,0,.78)!important
       }
       .exp-ward-collapse:focus-visible,.exp-ward-reprotect:focus-visible{
         outline:2px solid #1b70c9!important;
@@ -7496,8 +7631,7 @@ EXP.Actions = (() => {
       .exp-ward-collapse-label{
         overflow:hidden!important;
         text-overflow:ellipsis!important;
-        white-space:nowrap!important;
-        opacity:.82!important
+        white-space:nowrap!important
       }
       .exp-ward-collapse-action{
         flex:0 0 auto!important;
@@ -7507,16 +7641,32 @@ EXP.Actions = (() => {
         display:inline-block!important;
         margin:2px 4px!important;
         padding:2px 5px!important;
-        border:1px solid rgba(183,91,0,.32)!important;
+        border:1px solid rgba(138,75,0,.55)!important;
         border-radius:5px!important;
-        background:rgba(255,244,199,.65)!important;
-        color:#5a421f!important;
+        background:#fff4c7!important;
+        color:#3d2a10!important;
         font:700 12px/1.3 system-ui,sans-serif!important;white-space:normal!important;overflow-wrap:anywhere!important;max-width:100%!important;box-sizing:border-box!important
       }
       .exp-ward-reprotect{
         width:auto!important;
         margin:4px 0 4px auto!important;
-        color:#4a3518!important
+        color:#3d2a10!important
+      }
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-collapse,
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-reprotect,
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-annotation{
+        background:#2a2315!important;
+        color:#f7e8c6!important;
+        border-color:#b88b32!important
+      }
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-collapse:hover,
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-reprotect:hover{
+        background:#382f1d!important;
+        border-color:#d4a546!important
+      }
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-collapse:focus-visible,
+      html[data-exp-site-palette="charcoal-dark"] .exp-ward-reprotect:focus-visible{
+        outline-color:#63b3ff!important
       }
     `, { wardActions:'1' });
   }
@@ -8288,12 +8438,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.13.2';
+EXP.VERSION = '3.13.3';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.13.2': ["Switching from Dark to Light restores readable store text on elements whose inline background colour was adjusted.","Inline !important overrides are tracked weakly so removed page elements are freed cleanly.","Built on Core 3.19.2."],
+    '3.13.3': ["Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.","WARD's own labels on store pages match Dark mode and are easier to read."],
+    '3.13.2': [],
     '3.13.1': [],
     '3.13.0': [],
     '3.12.9': [],
@@ -9279,7 +9430,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.13.2';
+EXP.VERSION = '3.13.3';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;
