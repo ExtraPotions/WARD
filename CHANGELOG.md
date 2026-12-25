@@ -1,3 +1,10 @@
+## 3.14.0 - 2026-12-25
+
+- Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.
+- Seller notes on Walmart, dollar-off promo codes on Amazon, and a switch to turn WARD off for one Shopify store. One trusted brand can be removed without clearing the list.
+- Each strip says what it hides and is easier to tap. On Amazon and eBay a hidden ad no longer comes back by itself, and on eBay content opened with Show stays open.
+- Built on Core 3.19.2.
+
 ## 3.13.4 - 2026-12-25
 
 - On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.

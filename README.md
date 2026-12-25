@@ -11,7 +11,7 @@ After installing, refresh a supported store and open WARD from its tab on the ri
 - Choose protection levels and controls for each store.
 - Reveal hidden content, allow a pattern or pause WARD.
 - Recolor store pages while preserving product photos and purchase information.
-- Review Amazon seller details and optionally clip eligible coupons.
+- Review seller details on Amazon and Walmart, and optionally clip eligible coupons.
 
 Supports Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores. Essential purchasing information stays visible; seller hints do not judge quality or authenticity.
 

@@ -12,7 +12,7 @@ WARD does not collect or transmit:
 - search terms, browsing history, coupon text, or coupon values;
 - copied DOM/HTML or full page URLs.
 
-Seller Clarity reads brand, seller, shipping, and rating text from the current product or search page to build its notes. That text is not stored, logged, or sent. Brands you choose to trust are saved only as normalized names in WARD's local settings and are included in settings exports you create.
+Seller Clarity reads brand, seller, shipping, and rating text from the current product or search page to build its notes. That text is not stored, logged, or sent. Brands you choose to trust are saved only as normalized names in WARD's local settings and are included in settings exports you create. So are the addresses of Shopify stores you turn WARD off for; diagnostics only count them.
 
 Activity contains local category/action/count/status/reason records only. Diagnostics contain bounded product/Core/adapter versions, page-type and detector/pattern IDs, confidence/action/safety states, coupon execution status, processing counts, and sanitized error codes.
 

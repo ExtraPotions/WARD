@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.13.4
+// @version      3.14.0
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.","With Content Action set to Hide or Dim, struck-through prices are no longer dimmed, and Protect Again stays inside its item instead of taking a place of its own.","Coverage lists the protections on Amazon, and Page Activity shows one Allow button for each kind of content.","Built on Core 3.19.2."]
+// WARD notes: ["Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.","Seller notes on Walmart, dollar-off promo codes on Amazon, and a switch to turn WARD off for one Shopify store. One trusted brand can be removed without clearing the list.","Each strip says what it hides and is easier to tap. On Amazon and eBay a hidden ad no longer comes back by itself, and on eBay content opened with Show stays open.","Built on Core 3.19.2."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -5659,6 +5659,7 @@ EXP.Settings = (() => {
     sellerClaritySearch: true,
     sellerClarityAlways: false,
     trustedBrands: [],
+    disabledHosts: [],
     reducedMotion: 'system',
     nonColorIndicators: true,
     explanationDetail: 'concise',
@@ -5741,6 +5742,8 @@ EXP.Settings = (() => {
     next.pageExceptions=Array.isArray(candidate.pageExceptions)?candidate.pageExceptions.filter(v=>v&&typeof v.path==='string'&&v.path.length<=500&&typeof v.patternId==='string'&&/^[a-z][a-z0-9.-]+$/.test(v.patternId)).slice(0,200).map(v=>({path:v.path,patternId:v.patternId})):[];
     next.protectionReviews=Array.isArray(candidate.protectionReviews)?candidate.protectionReviews.filter(v=>v&&['correct','wrong','missed'].includes(v.verdict)&&/^[a-z][a-z0-9.-]+$/.test(v.patternId)&&Object.keys(stores).includes(v.retailer)).slice(-100).map(v=>({verdict:v.verdict,patternId:v.patternId,retailer:v.retailer,at:Number(v.at)||0})):[];
     next.trustedBrands=Array.isArray(candidate.trustedBrands)?[...new Set(candidate.trustedBrands.filter(v=>typeof v==='string'&&/^[a-z0-9]{1,60}$/.test(v)))].slice(-200):[];
+    // Shopify stores WARD is switched off on, one by one, with or without "www.".
+    next.disabledHosts=Array.isArray(candidate.disabledHosts)?[...new Set(candidate.disabledHosts.filter(v=>typeof v==='string'&&v.length<=253).map(v=>v.replace(/^www\./,'')).filter(v=>/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(v)))].slice(-200):[];
     return next;
   }
   function load() {
@@ -5754,8 +5757,8 @@ EXP.Settings = (() => {
   }
   function snapshot() { return ExtraPotionsCore.cloneSettings(state || defaults); }
   function diagnosticSnapshot(value = snapshot()) {
-    const { trustedBrands, pageExceptions, ...settings } = value;
-    return { ...settings, trustedBrandCount: trustedBrands.length, pageExceptionCount: pageExceptions.length };
+    const { trustedBrands, pageExceptions, disabledHosts, ...settings } = value;
+    return { ...settings, trustedBrandCount: trustedBrands.length, pageExceptionCount: pageExceptions.length, disabledHostCount: disabledHosts.length };
   }
   function replace(value,reason='replace') {
     if(ExtraPotionsCore.productDataResetting?.('ward'))return snapshot();
@@ -6003,7 +6006,11 @@ EXP.Retailers = (() => {
     return null;
   }
 
-  return Object.freeze({ register, all, get, keys, current });
+  // An ExtraPotions menu: nothing that holds one is ever acted on. WARD's own labels and buttons inside an item (all have an
+  // exp-ward- class) are not meant, or a hidden ad with a label in it would come back at the next scan.
+  const MENUS = '[data-exp-owned="1"]:not([class^="exp-ward-"])';
+
+  return Object.freeze({ register, all, get, keys, current, MENUS });
 })();
 
 // What the engine and menu call. Everything falls back to a safe answer on a page
@@ -6012,6 +6019,7 @@ EXP.Retailer = (() => {
   const idle = Object.freeze({ id: 'none', key: 'none', label: 'Store', health: 'inactive', eligible: false, pageType: 'unsupported' });
   const none = () => [];
   function adapter() { return EXP.Retailers.current(); }
+  const address = () => location.hostname.replace(/^www\./, '');
   function coverage() {
     const active=adapter(),patterns=active?.patterns?.(),ids=active?.patternIds||[],rows=Array.isArray(patterns)?patterns:[];
     const supportedCategories=[...new Set(rows.filter(row=>row.complete===true).map(row=>row.patternId))];
@@ -6027,20 +6035,24 @@ EXP.Retailer = (() => {
 
   return Object.freeze({
     coverage,
+    address,
     key: () => adapter()?.key || 'none',
     label: () => adapter()?.label || 'Store',
     features: () => adapter()?.features || Object.freeze({}),
     patternIds: () => new Set(adapter()?.patternIds || []),
     eligible: () => Boolean(adapter()),
-    // WARD acts on this page only if the master switch and this store's own switch are on.
-    enabled: (settings) => Boolean(settings?.enabled) && Boolean(adapter()) && settings.retailers?.[adapter().key] !== false,
+    // WARD acts on this page only if the master switch and this store's own switch are on. Shopify is many stores, so each
+    // can be switched off by its address.
+    enabled: (settings) => Boolean(settings?.enabled) && Boolean(adapter()) && settings.retailers?.[adapter().key] !== false && !(adapter().key === 'shopify' && settings.disabledHosts?.includes(address())),
     classify: optional('classify', () => 'other'),
     detect: optional('detect', none),
     couponCandidates: optional('couponCandidates', none),
     verifyCouponTarget: optional('verifyCouponTarget', () => ({ eligible: false, reason: 'unsupported-store' })),
+    shownText: optional('shownText', (node) => node.textContent || ''),
     cosmeticRecommendationCandidates: optional('cosmeticRecommendationCandidates', none),
     structuralSafety: optional('structuralSafety', () => ({ safe: false, reason: 'unsupported-store' })),
     supportsSellerClarity: () => typeof adapter()?.sellerFacts === 'function',
+    supportsBrandLabels: () => typeof adapter()?.listingBrands === 'function',
     sellerFacts: optional('sellerFacts', () => null),
     listingBrands: optional('listingBrands', none),
     theme: optional('theme', () => null),
@@ -6122,7 +6134,7 @@ EXP.AmazonAdapter = (() => {
       node === document.body ||
       node === document.scrollingElement ||
       node.matches?.('#a-page, #pageContent, main, [role~="main"]') ||
-      Boolean(node.querySelector?.('#a-page, #pageContent, main, [role~="main"], [data-exp-owned="1"]'));
+      Boolean(node.querySelector?.(`#a-page, #pageContent, main, [role~="main"], ${EXP.Retailers.MENUS}`));
   }
   function safeQueryAll(root, selector) { try { return [...root.querySelectorAll(selector)]; } catch (error) { record(error, 'DETECTOR_SELECTOR'); return []; } }
   function essentialOverlap(node) { return Boolean(node.matches?.(essentialSelector) || node.closest?.(essentialSelector) || safeQueryAll(node, essentialSelector).length); }
@@ -6191,14 +6203,38 @@ EXP.AmazonAdapter = (() => {
     return controls.filter((node, index, all) => all.indexOf(node) === index);
   }
 
+  // A plain discount, as Amazon words it ("15% off orders $35+ promo code: ABC123 Shop items"), is an amount, a code and these words.
+  // Any other word may name a condition (a card, an approval, a lender, a membership, a service): that offer is the shopper's to press.
+  const plainOfferWords = /\b(?:redeem|promotion available|extra|get|save|use|off|instantly|an?|the|on|of|all|any|each|your|this|(?:(?:select|eligible|qualifying) )?(?:orders?|items?|products?|purchases?)|(?:when you )?(?:buy|spend)|or more|over|with|at checkout|shop|terms|(?:see )?details|learn more)\b/gi;
+  function plainDiscount(text) {
+    const rest = text.replace(/\bpromo\s*code\b[^\p{L}\p{N}]*(\w*)/giu, (all, next) => /^[A-Z\d]{2,}$/.test(next) ? ' ' : ` ${next} `).replace(/\$?\s?\d[\d,]*(?:\.\d+)?\s?%?\+?/g, ' ').replace(plainOfferWords, ' ');
+    return !/[\p{L}\p{N}]/u.test(rest);
+  }
+  // What the shopper reads: every text that is really on the page, a picture (the Prime logo) by its label, neighbours kept apart. The
+  // text itself is measured: its element may have no box of its own (display: contents).
+  function shownText(node) {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), range = document.createRange(), parts = [];
+    while (walker.nextNode()) {
+      const part = walker.currentNode, picture = part.nodeType === Node.ELEMENT_NODE;
+      if (picture && !part.matches('img, [role="img"]')) continue;
+      range.selectNode(part);
+      if (range.getClientRects().length) parts.push(picture ? part.getAttribute('aria-label') || part.getAttribute('alt') || '' : part.data);
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
   function redeemComponent(control) {
     if (classify() !== 'product' || !control.closest('#ppd') || (control.value || control.textContent || '').trim().toLowerCase() !== 'redeem') return null;
     if (control.matches('a[href]') && control.getAttribute('href') && !control.getAttribute('href').startsWith('#')) return null;
     if (control.form && control.type === 'submit') return null;
     for (let node = control.parentElement, depth = 0; node && node.id !== 'ppd' && depth < 5; node = node.parentElement, depth += 1) {
-      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = shownText(node);
       if (text.length > 700) return null;
-      if (/\bpromo\s*code\b/i.test(text) && /\d+(?:\.\d+)?\s*%\s*off\b/i.test(text)) {
+      if (/\bpromo\s*code\b/i.test(text) && /\$\s?\d|\d\s*%/.test(text) && /\b(?:off|save)\b/i.test(text)) {
+        // The whole line belongs to the offer, also what stands in the next piece of it.
+        let line = node;
+        while (line.id !== 'ppd' && /^(?:inline|contents)/.test(getComputedStyle(line).display)) line = line.parentElement;
+        if (!plainDiscount(shownText(line))) return null;
         if (node.querySelector('input[type="radio"], input[type="checkbox"], select, [name="placeYourOrder1"], #addToCart, #buyNow')) return null;
         const controls = [...node.querySelectorAll('button, a, input[type="button"], [role="button"]')].filter(item => (item.value || item.textContent || '').trim().toLowerCase() === 'redeem');
         return controls.length === 1 ? node : null;
@@ -6271,7 +6307,7 @@ EXP.AmazonAdapter = (() => {
     darkInvert: ['.ssf-share-trigger', 'i.a-icon-dropdown', 'i.a-icon-popover', 'i.a-icon-section-expand', 'i.a-icon-section-collapse', 'i.a-icon-map-marker'],
     darkInvertPicture: ['img.nav-categ-image']
   });
-  return Object.freeze({ key: 'amazon', label: 'Amazon', features: Object.freeze({ coupons: true, compactSearch: true, recommendationCleanup: true }), patternIds, ID, VERSION, classify, eligible, detect, couponCandidates, cosmeticRecommendationCandidates, structuralSafety, verifyCouponTarget, sellerFacts, listingBrands, diagnose, nextEpoch, cleanup, theme: () => theme, patterns: () => detectors.map(detector => ({ id: detector.id, patternId: detector.patternId, pages: detector.pages.slice(), complete: complete(detector) })) });
+  return Object.freeze({ key: 'amazon', label: 'Amazon', features: Object.freeze({ coupons: true, compactSearch: true, recommendationCleanup: true }), patternIds, ID, VERSION, classify, eligible, detect, couponCandidates, cosmeticRecommendationCandidates, structuralSafety, verifyCouponTarget, shownText, sellerFacts, listingBrands, diagnose, nextEpoch, cleanup, theme: () => theme, patterns: () => detectors.map(detector => ({ id: detector.id, patternId: detector.patternId, pages: detector.pages.slice(), complete: complete(detector) })) });
 })();
 EXP.Retailers.register(EXP.AmazonAdapter);
 
@@ -6286,16 +6322,18 @@ EXP.Retailers.register(EXP.AmazonAdapter);
 //   modules          selector for whole modules whose own item links are not the shopper's purchase controls
 //   safeUnits        [[selector, reason, test?], ...]: the only nodes known to be self-contained
 //   confidence       'confirmed' for exact store hooks (default 'supported')
+//   sellerFacts      facts for Seller Clarity on a product page (root) => facts or null
 // Detector: id, patternId, pages, selectors, and optionally text (wording test), match(node), unit(node) (a containing
-// node to act on instead), complete (a self-contained unit, used for safety and Coverage).
+// node to act on instead), complete (a self-contained unit, used for safety and Coverage), confidence (as above, for
+// this detector alone).
 EXP.createRetailerModule = (config) => {
   const ID = `ward.retailer.${config.key}`;
   let epoch = 0, health = 'inactive', coverage = null;
   const errors = [];
-  const owned = '[data-exp-owned="1"]';
+  const owned = '[data-exp-owned="1"]', menus = EXP.Retailers.MENUS;
   const eligible = config.eligible || (() => config.hosts.includes(location.hostname));
   const classify = config.classify || ((path = location.pathname) => config.routes.find(([expression]) => expression.test(path))?.[1] || (path === '/' ? 'home' : 'other'));
-  const essential = config.essential || 'button,input,select,textarea,form,[role="button"],[aria-live],video,audio,iframe,[data-exp-owned="1"]';
+  const essential = config.essential || `button:not([class^="exp-ward-"]),input,select,textarea,form,[role="button"],[aria-live],video,audio,iframe,${menus}`;
   const purchaseWording = config.purchaseWording || /add to cart|buy now|checkout|place order/i;
   function record(code, error) {
     errors.push({ code, at: Date.now() }); if (errors.length > 8) errors.shift(); health = 'degraded';
@@ -6304,7 +6342,7 @@ EXP.createRetailerModule = (config) => {
   function query(root, selector) { try { return [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)]; } catch (error) { record('DETECTOR_SELECTOR'); return []; } }
   function protectedRoot(node) {
     if (!node || node === document.body || node === document.documentElement || node === document.head || node.closest?.(owned)) return true;
-    if (config.protectedRoots) return Boolean(node.matches?.(config.protectedRoots) || node.querySelector?.(`${config.protectedRoots}, ${owned}`));
+    if (config.protectedRoots) return Boolean(node.matches?.(config.protectedRoots) || node.querySelector?.(`${config.protectedRoots}, ${menus}`));
     return Boolean(node.matches?.('main,header,nav,footer,[role="main"]'));
   }
   function hasPurchaseControl(node) {
@@ -6334,12 +6372,14 @@ EXP.createRetailerModule = (config) => {
     for (const item of detectors) {
       const detectorId = `${config.key}.${item.id}`;
       try {
-        for (const root of roots) for (const selector of item.selectors) for (const match of query(root, selector)) {
+        // What makes a card match can be filled in after the card itself, so the card around a changed part counts too.
+        const around = (root, selector) => { const card = item.match && root.parentElement?.closest(selector); return card ? [card, ...query(root, selector)] : query(root, selector); };
+        for (const root of roots) for (const selector of item.selectors) for (const match of around(root, selector)) {
           if (item.match && !item.match(match)) continue;
           const node = (item.unit && item.unit(match)) || match;
           if (!node.isConnected || protectedRoot(node) || (item.text && !item.text.test((node.textContent || '').trim()))) continue;
           const essentialOverlapValue = essentialOverlap(node), structural = structuralSafety(node);
-          const confidence = essentialOverlapValue ? 'ambiguous' : (config.confidence || 'supported');
+          const confidence = essentialOverlapValue ? 'ambiguous' : (item.confidence || config.confidence || 'supported');
           matched.add(detectorId);
           EXP.Audit?.detected?.(node, { detectorId, patternId:item.patternId, confidence, structuralSafe:structural.safe, structuralReason:structural.reason });
           if (!found.has(node)) found.set(node, Object.freeze({ detectorId, evidenceId:detectorId, patternId:item.patternId, pageType, node, signals:['retailer-selector'], exclusions:essentialOverlapValue ? ['essential-overlap'] : [], essentialOverlap:essentialOverlapValue, structuralSafe:structural.safe, structuralReason:structural.reason, confidence, epoch }));
@@ -6351,6 +6391,7 @@ EXP.createRetailerModule = (config) => {
   }
   return Object.freeze({ key:config.key, label:config.label, ID, VERSION:'1', patternIds:Object.freeze([...new Set(config.detectors.map(item => item.patternId))]), features:Object.freeze({ coupons:false, compactSearch:false, recommendationCleanup:false }), eligible, classify, detect, structuralSafety, theme:() => config.theme || null,
     diagnose:() => ({ id:ID, version:'1', health, eligible:eligible(), pageType:eligible() ? classify() : 'unsupported', detectorCount:config.detectors.length, coverage, errors:errors.slice() }),
+    ...(config.sellerFacts ? { sellerFacts:(root = document) => eligible() && classify() === 'product' ? config.sellerFacts(root) : null } : {}),
     nextEpoch() { epoch++; coverage = null; health = eligible() ? 'healthy' : 'inactive'; return epoch; }, cleanup() { epoch++; coverage = null; health = 'inactive'; errors.length = 0; },
     patterns:() => config.detectors.map(item => ({ id:`${config.key}.${item.id}`, patternId:item.patternId, complete:Boolean(item.complete), pages:item.pages.slice() }))
   });
@@ -6363,7 +6404,32 @@ EXP.createRetailerModule = (config) => {
   const badge = '[data-testid="badgeTagComponent"]';
   const purchaseWording = /check ?out|place (?:your )?order|add to cart|buy now|continue/i;
   const hasPurchaseControl = node => [...node.querySelectorAll('button, a, input[type="submit"]')].some(control => purchaseWording.test(control.textContent || control.value || control.getAttribute('aria-label') || ''));
+  // The page's own data for the product it was loaded with, parsed once. Going on to another product leaves it as it was, so it
+  // counts only while the address still names that product.
+  let page = { script: null };
+  function pageData() {
+    const script = document.getElementById('__NEXT_DATA__');
+    if (script !== page.script) {
+      let data = null; try { data = JSON.parse(script.textContent).props.pageProps.initialData.data; } catch { /* the page then says less */ }
+      page = { script, product: data?.product || {}, reviews: data?.reviews || {} };
+    }
+    const item = /^\/ip\/(?:[^/]+\/)?(\d+)/.exec(location.pathname)?.[1];
+    return item && String(page.product?.usItemId) === item ? page : { product: {}, reviews: {} };
+  }
+  function sellerFacts(root) {
+    const find = selector => { const nodes = [...root.querySelectorAll(selector)]; return nodes.find(node => node.getClientRects().length) || nodes[0]; };
+    const text = selector => (find(selector)?.textContent || '').replace(/\s+/g, ' ').trim();
+    const { product, reviews } = pageData(), named = text('a[data-seo-id="brand-name"]'), brand = /^(?:unbranded|generic)$/i.test(named) ? '' : named;
+    const sold = find('[data-testid="product-seller-info"]')?.getAttribute('aria-label') || '';
+    const seller = text('[data-testid="product-seller-info"] [data-testid="seller-name-link"]') || /^sold (?:and shipped )?by (.+)$/i.exec(sold)?.[1].trim() || product.sellerDisplayName || '';
+    if (!brand && !seller) return null;
+    const score = /([\d.]+) out of 5 stars rating, ([\d,]+) ratings?/i.exec(find('[data-testid="reviews-and-ratings"] [role="group"]')?.getAttribute('aria-label') || '') || [];
+    const split = { 5: reviews.percentageFiveCount, 4: reviews.percentageFourCount, 3: reviews.percentageThreeCount, 2: reviews.percentageTwoCount, 1: reviews.percentageOneCount };
+    return { brand, seller, firstParty: /^walmart(?:\.com)?$/i.test(seller), shipsFrom: /^sold and shipped by/i.test(sold) ? seller : '', rating: Number(score[1]) || 0, ratingCount: Number((score[2] || '').replaceAll(',', '')) || 0, distribution: split,
+      anchor: find('[data-testid="reviews-and-ratings"]') || find('section[data-dca-ctx="productTitle"]') || find('h1#main-title') || null };
+  }
   EXP.WalmartAdapter = EXP.createRetailerModule({
+    sellerFacts,
     key: 'walmart', label: 'Walmart', hosts: ['www.walmart.com', 'walmart.com'], confidence: 'confirmed', purchaseWording,
     essential: ['[data-testid*="add-to-cart" i]', '[data-testid="ugpp-main-price"]', '[data-testid="product-title"]', '[data-testid*="checkout" i]', '[data-testid*="fulfillment" i]', 'form[action*="cart" i]', 'button[type="submit"]'].join(','),
     protectedRoots: '[data-testid="maincontent"], [data-testid="main-content-container"], [data-testid="layout-container"], [data-testid="item-stack"], main, [role~="main"]',
@@ -6509,37 +6575,70 @@ EXP.createRetailerModule = (config) => {
   EXP.Retailers.register(EXP.EtsyAdapter);
 })();
 
-EXP.TargetAdapter = EXP.createRetailerModule({
-  key:'target', label:'Target', hosts:['www.target.com','target.com'],
-  // The cart icon is drawn from an external sprite whose dark grey no stylesheet can reach; in Dark it is inverted.
-  theme:Object.freeze({ darkInvert:['svg:has(> use[href*="/cart.svg#"])'] }),
-  routes:[[/^\/checkout(?:\/|$)/,'checkout'],[/^\/(?:cart|co-cart)(?:\/|$)/,'cart'],[/^\/p\//,'product'],[/^\/(?:s|c)(?:\/|$)/,'search']],
-  detectors:[
-    { id:'sponsored', patternId:'sponsorship.placement', pages:['home','search','product'], selectors:['[data-test="sponsoredLabel"]','[data-test="sponsored-label"]'], text:/^sponsored$/i },
-    { id:'scarcity', patternId:'pressure.scarcity', pages:['product','search','cart'], selectors:['[data-test="low-stock-message"]','[data-test="availabilityMessage"]'], text:/only \d+ left|low stock|almost gone/i },
-    { id:'urgency', patternId:'pressure.urgency', pages:['product','search'], selectors:['[data-test="promotion-message"]','[data-test="deal-end-message"]'], text:/limited time|ends? (?:today|soon|in)/i },
-    { id:'membership', patternId:'upsell.store-membership', pages:['home','product','cart'], selectors:['[data-test="circle360-promotion"]','[data-test="circle-card-promotion"]'], text:/target circle|circle 360/i, complete:true },
-    { id:'financing', patternId:'upsell.financial-product', pages:['product','cart'], selectors:['[data-test="affirm-message"]','[data-test="afterpay-message"]'], text:/affirm|afterpay|pay in/i },
-    { id:'recommendations', patternId:'cross-sell.recommendation', pages:['product','cart'], selectors:['[data-test="recommendation-module"]'], complete:true }
-  ]
-});
-EXP.Retailers.register(EXP.TargetAdapter);
+// Target names its parts with data-test and data-module-type. A sponsored result looks like every other one and says so only
+// in its last line of text; ads and sponsored carousels sit among the results in a cell of their own.
+(() => {
+  const grid = '[data-test="ListingPageProductGrid"]', result = '[data-test="ListingPageProductListing"]';
+  const ad = '[data-module-type="ListingPageDisplayAd"]', carousel = '[data-test="recommended-products-carousel"][data-focusid*="sponsored"]';
+  const readsSponsored = card => [...card.querySelectorAll('[data-test="text-quill"]')].some(line => /^sponsored$/i.test(line.textContent.trim()));
+  EXP.TargetAdapter = EXP.createRetailerModule({
+    key:'target', label:'Target', hosts:['www.target.com','target.com'],
+    // The cart icon is drawn from an external sprite whose dark grey no stylesheet can reach; in Dark it is inverted.
+    theme:Object.freeze({ darkInvert:['svg:has(> use[href*="/cart.svg#"])'] }),
+    essential:'form[action*="cart" i],[data-test="shippingButton"],[data-test="orderPickupButton"],[data-test="scheduledDeliveryButton"],[data-test*="checkout" i],[data-test*="placeOrder" i]',
+    purchaseWording:/add to cart|buy now|check ?out|place order|pick it up|ship it|deliver it|pre-?order|continue/i,
+    protectedRoots:`main,[role~="main"],header,nav,footer,#pageBodyContainer,${grid}`,
+    // A sponsored item's own buttons are not the shopper's purchase controls.
+    modules:`${result},${grid} > div,${ad}`,
+    routes:[[/^\/checkout(?:\/|$)/,'checkout'],[/^\/(?:cart|co-cart)(?:\/|$)/,'cart'],[/^\/p\//,'product'],[/^\/(?:s|c)(?:\/|$)/,'search']],
+    detectors:[
+      { id:'sponsored.result', patternId:'sponsorship.placement', pages:['search'], selectors:[result], match:readsSponsored, complete:true, confidence:'confirmed' },
+      { id:'sponsored.cell', patternId:'sponsorship.placement', pages:['search'], selectors:[`${grid} > div`], match:cell => !cell.matches(result) && !cell.querySelector(result) && Boolean(cell.querySelector(`${ad},${carousel}`)), complete:true, confidence:'confirmed' },
+      { id:'sponsored.ad', patternId:'sponsorship.placement', pages:['search'], selectors:[ad], match:node => !node.closest(grid), complete:true, confidence:'confirmed' },
+      { id:'sponsored', patternId:'sponsorship.placement', pages:['home','search','product'], selectors:['[data-test="sponsoredLabel"]','[data-test="sponsored-label"]'], text:/^sponsored$/i },
+      { id:'scarcity', patternId:'pressure.scarcity', pages:['product','search','cart'], selectors:['[data-test="low-stock-message"]','[data-test="availabilityMessage"]'], text:/only \d+ left|low stock|almost gone/i },
+      { id:'scarcity.result', patternId:'pressure.scarcity', pages:['search'], selectors:[`${result} [data-test="text-quill"]`], text:/^only \d+ left\b/i },
+      { id:'urgency', patternId:'pressure.urgency', pages:['product','search'], selectors:['[data-test="promotion-message"]','[data-test="deal-end-message"]'], text:/limited time|ends? (?:today|soon|in)/i },
+      { id:'membership', patternId:'upsell.store-membership', pages:['home','product','cart'], selectors:['[data-test="circle360-promotion"]','[data-test="circle-card-promotion"]'], text:/target circle|circle 360/i, complete:true },
+      { id:'financing', patternId:'upsell.financial-product', pages:['product','cart'], selectors:['[data-test="affirm-message"]','[data-test="afterpay-message"]'], text:/affirm|afterpay|pay in/i },
+      { id:'recommendations', patternId:'cross-sell.recommendation', pages:['product','cart'], selectors:['[data-test="recommendation-module"]'], complete:true }
+    ]
+  });
+  EXP.Retailers.register(EXP.TargetAdapter);
+})();
 
-EXP.BestBuyAdapter = EXP.createRetailerModule({
-  key:'bestbuy', label:'Best Buy', hosts:['www.bestbuy.com','bestbuy.com'],
-  routes:[[/^\/checkout(?:\/|$)/,'checkout'],[/^\/cart(?:\/|$)/,'cart'],[/^\/site\/(?:[^/]+\/)*\d+\.p$/,'product'],[/^\/site\/searchpage\.jsp$/,'search']],
-  detectors:[
-    { id:'sponsored', patternId:'sponsorship.placement', pages:['home','search','product'], selectors:['.sponsored-label','[data-testid="sponsored-label"]'], text:/^sponsored$/i },
-    { id:'scarcity', patternId:'pressure.scarcity', pages:['product','search'], selectors:['.availability-message','[data-testid="low-stock-message"]'], text:/only \d+ left|low stock|almost gone/i },
-    { id:'urgency', patternId:'pressure.urgency', pages:['product','search'], selectors:['.offer-end-date','.deal-ending'], text:/limited time|ends? (?:today|soon|in)/i },
-    { id:'membership', patternId:'upsell.store-membership', pages:['home','product','cart'], selectors:['.my-best-buy-membership-promotion','[data-testid="membership-promotion"]'], text:/my best buy|membership|total|plus/i, complete:true },
-    { id:'financing', patternId:'upsell.financial-product', pages:['product','cart'], selectors:['.financing-offer','.credit-card-offer'], text:/financing|credit card|monthly|payments/i },
-    { id:'protection', patternId:'upsell.protection-plan', pages:['product','cart'], selectors:['.gsp-offer','[data-testid="protection-plan-promotion"]'], text:/protection|geek squad/i },
-    { id:'recommendations', patternId:'cross-sell.recommendation', pages:['product','cart'], selectors:['.recommendation-carousel','.shop-related-items'], complete:true },
-    { id:'reference-price', patternId:'pricing.reference-price', pages:['product','search'], selectors:['.pricing-price__regular-price'] }
-  ]
-});
-EXP.Retailers.register(EXP.BestBuyAdapter);
+// Best Buy names its parts with data-testid. Everything sponsored has a name that starts with "sponsored-"; ads sit in a
+// placement of their own, which takes a whole row among the results.
+(() => {
+  const listing = '[data-testid="sponsored-listing"]', carousels = '[data-testid="sponsored-sbb"],[data-testid="sponsored-bottom-carousel"]';
+  const placement = '[data-component-name="DisplayAdUniversalPlacement"]', row = '.product-list-item.full-width', performance = '[data-testid="upa-performance-root"]';
+  const holdsAd = node => Boolean(node.querySelector('[data-testid^="sponsored-"]'));
+  EXP.BestBuyAdapter = EXP.createRetailerModule({
+    key:'bestbuy', label:'Best Buy', hosts:['www.bestbuy.com','bestbuy.com'],
+    essential:'form[action*="cart" i],.fulfillment-add-to-cart-button,[data-testid^="pdp-add-to-cart"],[data-testid*="checkout" i]',
+    purchaseWording:/add to cart|buy now|check ?out|place order|pick ?up|pre-?order|continue/i,
+    protectedRoots:'main,[role~="main"],header,nav,footer,ul.product-grid-view-container',
+    // A sponsored item's own buttons are not the shopper's purchase controls.
+    modules:[listing,carousels,placement,row,performance].join(','),
+    routes:[[/^\/checkout(?:\/|$)/,'checkout'],[/^\/cart(?:\/|$)/,'cart'],[/^\/site\/(?:[^/]+\/)*\d+\.p$/,'product'],[/^\/product\/[^/]+\/[^/]+/,'product'],[/^\/site\/searchpage\.jsp$/,'search']],
+    detectors:[
+      { id:'sponsored.result', patternId:'sponsorship.placement', pages:['search'], selectors:[listing], complete:true, confidence:'confirmed' },
+      { id:'sponsored.carousel', patternId:'sponsorship.placement', pages:['search'], selectors:[carousels], complete:true, confidence:'confirmed' },
+      { id:'sponsored.row', patternId:'sponsorship.placement', pages:['search'], selectors:[row], match:node => Boolean(node.querySelector(placement)) && holdsAd(node), complete:true, confidence:'confirmed' },
+      { id:'sponsored.ad', patternId:'sponsorship.placement', pages:['search'], selectors:[placement], match:node => !node.closest(row) && holdsAd(node), complete:true, confidence:'confirmed' },
+      { id:'sponsored.links', patternId:'sponsorship.placement', pages:['search'], selectors:[performance], match:node => Boolean(node.querySelector('[data-testid^="taboola-"]')), complete:true, confidence:'confirmed' },
+      { id:'sponsored', patternId:'sponsorship.placement', pages:['home','search','product'], selectors:['.sponsored-label','[data-testid="sponsored-label"]'], text:/^sponsored$/i },
+      { id:'scarcity', patternId:'pressure.scarcity', pages:['product','search'], selectors:['.availability-message','[data-testid="low-stock-message"]'], text:/only \d+ left|low stock|almost gone/i },
+      { id:'urgency', patternId:'pressure.urgency', pages:['product','search'], selectors:['.offer-end-date','.deal-ending','[data-testid="price-block-deal-expiration-timer-message"]'], text:/limited time|ends? (?:today|tomorrow|soon|in)/i },
+      { id:'membership', patternId:'upsell.store-membership', pages:['home','product','cart'], selectors:['.my-best-buy-membership-promotion','[data-testid="membership-promotion"]'], text:/my best buy|membership|total|plus/i, complete:true },
+      { id:'financing', patternId:'upsell.financial-product', pages:['product','cart'], selectors:['.financing-offer','.credit-card-offer'], text:/financing|credit card|monthly|payments/i },
+      { id:'protection', patternId:'upsell.protection-plan', pages:['product','cart'], selectors:['.gsp-offer','[data-testid="protection-plan-promotion"]'], text:/protection|geek squad/i },
+      { id:'recommendations', patternId:'cross-sell.recommendation', pages:['product','cart'], selectors:['.recommendation-carousel','.shop-related-items'], complete:true },
+      { id:'reference-price', patternId:'pricing.reference-price', pages:['product','search'], selectors:['.pricing-price__regular-price','[data-testid="price-block-regular-price"]'] }
+    ]
+  });
+  EXP.Retailers.register(EXP.BestBuyAdapter);
+})();
 
 // Shopify storefronts share no domain and no class names, so this adapter recognises the platform from the markers
 // Shopify writes into every storefront, and finds placements by theme section ids, structure and wording.
@@ -7625,6 +7724,9 @@ EXP.Actions = (() => {
         cursor:pointer!important;
         text-align:left!important
       }
+      @media (pointer:coarse){
+        .exp-ward-collapse,.exp-ward-reprotect{min-height:44px!important;font-size:13px!important}
+      }
       .exp-ward-collapse:hover,.exp-ward-reprotect:hover{
         background:#ffec9e!important;
         border-color:rgba(138,75,0,.78)!important
@@ -7768,11 +7870,11 @@ EXP.Actions = (() => {
     if (kind === 'collapse') {
       element.type = 'button';
       element.setAttribute('aria-expanded', 'false');
-      element.setAttribute('aria-label', `${text}. Show content`);
+      element.setAttribute('aria-label', `WARD: ${text}. Show`);
 
       const label = document.createElement('span');
       label.className = 'exp-ward-collapse-label';
-      label.textContent = 'Protected by WARD';
+      label.textContent = `WARD: ${text}`;
 
       const show = document.createElement('span');
       show.className = 'exp-ward-collapse-action';
@@ -7866,7 +7968,7 @@ EXP.Actions = (() => {
       node.hidden = true;
       node.style.setProperty('display', 'none', 'important');
       node.setAttribute('inert', '');
-      makeCompanion(record, 'collapse', `Show ${proposal.pattern.label}`);
+      makeCompanion(record, 'collapse', proposal.pattern.label);
       if (transferFocus) record.companion.focus();
     } else if (record.action === 'annotate') {
       makeCompanion(record, 'annotation', `WARD: ${proposal.pattern.label}`);
@@ -8322,7 +8424,7 @@ EXP.Engine = (() => {
       if (epoch !== routeEpoch || !active) return;
       if (location.href !== href) { couponQuarantined = true; couponStatus = { state:'quarantined', reason:'unexpected-navigation', lastResult:'failed' }; EXP.Activity.coupon('failed'); control.dataset.wardCouponFailure = 'unexpected-navigation'; syncActivityUi(); return; }
       const claimed = kind === 'redeem'
-        ? component.isConnected && /\b(redeemed|promotion applied|promo code applied)\b/i.test(component.textContent || '')
+        ? component.isConnected && /\b(redeemed|promotion applied|promo code applied)\b/i.test(EXP.Retailer.shownText(component))
         : component.isConnected && (control.isConnected && control.checked || tile?.isConnected && component.contains(tile) && tile.matches('.claimed, [data-claimed="true"]'));
       if (!claimed && component.isConnected && attempt < 9) { couponPending.add(control); verifyCoupon(control, component, epoch, href, kind, attempt + 1, tile); return; }
       if (claimed) { EXP.Activity.coupon('confirmed'); couponStatus = { state:'confirmed', reason:'coupon-confirmed', lastResult:'confirmed' }; }
@@ -8443,12 +8545,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.13.4';
+EXP.VERSION = '3.14.0';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.13.4': ["On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.","With Content Action set to Hide or Dim, struck-through prices are no longer dimmed, and Protect Again stays inside its item instead of taking a place of its own.","Coverage lists the protections on Amazon, and Page Activity shows one Allow button for each kind of content.","Built on Core 3.19.2."],
+    '3.14.0': ["Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.","Seller notes on Walmart, dollar-off promo codes on Amazon, and a switch to turn WARD off for one Shopify store. One trusted brand can be removed without clearing the list.","Each strip says what it hides and is easier to tap. On Amazon and eBay a hidden ad no longer comes back by itself, and on eBay content opened with Show stays open.","Built on Core 3.19.2."],
+    '3.13.4': [],
     '3.13.3': [],
     '3.13.2': [],
     '3.13.1': [],
@@ -9022,6 +9125,13 @@ EXP.UI = (() => {
           value => update({retailers:{...settings.retailers,[storeKey]:value}},'store-setting')
         ))
     );
+    if (storeKey === 'shopify' && settings.retailers?.shopify !== false) {
+      const store = EXP.Retailer.address(), label = `Protect ${store}`;
+      amazon.append(row(label,'',switchControl(!settings.disabledHosts.includes(store),label,value => {
+        const others = EXP.Settings.snapshot().disabledHosts.filter(host => host !== store);
+        update({disabledHosts:value ? others : [...others,store]},'store-address-setting');
+      })));
+    }
 
     if (features.coupons) amazon.append(
       row('Auto-Clip Coupons','',
@@ -9057,14 +9167,22 @@ EXP.UI = (() => {
       clarity.append(
         row('Seller Notes','',
           switchControl(settings.sellerClarity,'Seller Notes',value => update({sellerClarity:value},'seller-clarity'))),
-        row('Search Brand Labels','',
-          switchControl(settings.sellerClaritySearch,'Search Brand Labels',value => update({sellerClaritySearch:value},'seller-clarity-search'))),
+        ...(EXP.Retailer.supportsBrandLabels() ? [row('Search Brand Labels','',
+          switchControl(settings.sellerClaritySearch,'Search Brand Labels',value => update({sellerClaritySearch:value},'seller-clarity-search')))] : []),
         row('Always Show Seller Summary','',
           switchControl(settings.sellerClarityAlways,'Always Show Seller Summary',value => update({sellerClarityAlways:value},'seller-clarity-always')))
       );
       const trustedCount = (settings.trustedBrands || []).length;
       if (trustedCount) clarity.append(row('Trusted Brands',`${trustedCount} brand${trustedCount === 1 ? '' : 's'} trusted on this device.`,
         action('Clear',() => { update({trustedBrands:[]},'trusted-brands-cleared'); notify('Trusted brands cleared.'); })));
+      // Kept without capitals and spaces; the brand on this page is shown as the store writes it. The newest comes first.
+      const here = EXP.Retailer.sellerFacts(document)?.brand || '';
+      for (const brand of [...(settings.trustedBrands || [])].reverse()) {
+        const name = EXP.SellerClarity.normalize(here) === brand ? here : brand[0].toUpperCase() + brand.slice(1);
+        const remove = action('Remove',() => { update({trustedBrands:EXP.Settings.snapshot().trustedBrands.filter(item => item !== brand)},'trusted-brand-removed'); notify(`${name} is no longer trusted.`); });
+        remove.setAttribute('aria-label',`Remove ${name}`);
+        clarity.append(row(name,'',remove));
+      }
       fragment.append(clarity);
     }
     if (features.coupons) {
@@ -9439,7 +9557,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.13.4';
+EXP.VERSION = '3.14.0';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;

@@ -12,10 +12,10 @@
 
 - **Site theme:** choose Light, Dark or System in **Look → Site Theme**. Product photos and artwork retain their colors. Neutral surfaces, forms and review fades follow the mode. Purchase and status colors remain meaningful.
 - **Calm the page:** hide or dim sponsored placements, upsells, urgency messages, and pushy recommendations at the level you choose. Essential purchasing information stays visible.
-- **Shop six stores and Shopify shops:** Amazon, eBay, Etsy, Walmart, Target, Best Buy, and any store built on Shopify, each with its own controls. On Shopify stores, WARD hides email sign-up pop-ups and dims announcement bars.
-- **Undo changes:** reveal hidden content, allow a pattern on a page, or pause WARD entirely.
-- **See who you're buying from:** on Amazon, view the brand, seller, and fulfillment, with optional hints about unusual sellers or ratings. These hints stay on your device and don't judge quality or authenticity.
-- **Clip coupons:** optionally clip eligible coupons automatically.
+- **Shop six stores and Shopify shops:** Amazon, eBay, Etsy, Walmart, Target, Best Buy, and any store built on Shopify, each with its own controls. On Shopify stores, WARD hides email sign-up pop-ups and dims announcement bars; in **Shopify Store**, the switch that names the store's address turns WARD off for that store alone.
+- **Undo changes:** reveal hidden content (each strip says what it hides), allow a pattern on a page, or pause WARD entirely.
+- **See who you're buying from:** on Amazon and Walmart, view the brand, seller, and fulfillment, with optional hints about unusual sellers or ratings. These hints stay on your device and don't judge quality or authenticity. Brands you trust are listed in **Seller Clarity**, where you can remove them one by one.
+- **Clip coupons:** optionally clip eligible coupons and promo codes on Amazon automatically. A promo code that comes with a condition, such as a store card or a membership, is left for you.
 
 ## Shared menu
 
