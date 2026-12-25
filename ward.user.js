@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.13.3
+// @version      3.13.4
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.","WARD's own labels on store pages match Dark mode and are easier to read."]
+// WARD notes: ["On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.","With Content Action set to Hide or Dim, struck-through prices are no longer dimmed, and Protect Again stays inside its item instead of taking a place of its own.","Coverage lists the protections on Amazon, and Page Activity shows one Allow button for each kind of content.","Built on Core 3.19.2."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -6079,7 +6079,10 @@ EXP.AmazonAdapter = (() => {
   const primePlanPromotion = '.mobile-gateway-strategic_prime-retention-plan-switch-homepage-wd-widget-cx';
   const ordersBusinessPromotion = '[data-card-metrics-id^="abxs-yo-dsk-dynamic-upsell_"]';
   const essentialSelector = ['.order-card', '.js-order-card', '#searchOrdersInput', '#time-filter', 'form[action^="/your-orders/"]', '[data-buybox-component]', '#buybox', '#desktop_buybox', '#price', '#corePrice_feature_div', '#availability', '#deliveryBlockMessage', '#mir-layout-DELIVERY_BLOCK', '#addToCart', '#buyNow', '#checkout', '[name="placeYourOrder1"]', '[data-testid*="checkout"]'].join(',');
-  const structuralCollapseSelector = [primePlanPromotion, ordersBusinessPromotion, '#sims-fbt','#buyItWith','[data-feature-name="sims-fbt"]','#primeDPUpsellStaticContainerNPA','#primeDPUpsellStaticContainer','#businessPrimeDPUpsellStaticContainer','#businessSavings_feature_div','[data-feature-name="businessSavings"]','[data-csa-c-content-id*="business-savings" i]','#primeSavingsUpsellAccordionRow','#attach-warranty-pane','#protectionPlan_feature_div','#insuranceAndWarranty_feature_div','[data-feature-name="insuranceAndWarranty"]','[data-csa-c-content-id*="insurance-and-warranty" i]','#snsAccordionRowMiddle','#subscribeAndSaveAccordionRow','#creditCard_feature_div','#installmentCalculator_feature_div','#audible-promo'].join(',');
+  const structuralCollapseSelectors = [primePlanPromotion, ordersBusinessPromotion, '#sims-fbt','#buyItWith','[data-feature-name="sims-fbt"]','#primeDPUpsellStaticContainerNPA','#primeDPUpsellStaticContainer','#businessPrimeDPUpsellStaticContainer','#businessSavings_feature_div','[data-feature-name="businessSavings"]','[data-csa-c-content-id*="business-savings" i]','#primeSavingsUpsellAccordionRow','#attach-warranty-pane','#protectionPlan_feature_div','#insuranceAndWarranty_feature_div','[data-feature-name="insuranceAndWarranty"]','[data-csa-c-content-id*="insurance-and-warranty" i]','#snsAccordionRowMiddle','#subscribeAndSaveAccordionRow','#creditCard_feature_div','#installmentCalculator_feature_div','#audible-promo'];
+  const structuralCollapseSelector = structuralCollapseSelectors.join(',');
+  // For Coverage: a detector with at least one selector WARD may hide or collapse whole.
+  const complete = ({ selectors }) => selectors.some(selector => structuralCollapseSelectors.includes(selector) || completeSponsoredSelectors.includes(selector));
   const structuralRiskSelector = ['#rufus-container','video','audio','iframe','.a-carousel','.a-carousel-container','[role="slider"]','[aria-live]','[data-testid*="rufus" i]','[data-testid*="video" i]','[data-testid*="follow" i]','[data-feature-name*="video" i]','[data-feature-name*="creator" i]','[data-feature-name*="follow" i]','[data-cel-widget*="video" i]','[data-cel-widget*="media" i]'].join(',');
   const detectors = Object.freeze([
     { id: 'amazon.prime.product', patternId: 'upsell.membership.prime', pages: ['product', 'search', 'cart', 'checkout', 'home', 'orders', 'other'], selectors: [primePlanPromotion, '[data-feature-name="desktop-dp-ilm"]', '#primeDPUpsellStaticContainerNPA', '#primeDPUpsellStaticContainer', '#nav-join-prime', '#osu-prime-recommendations', '#prime-spc-stripe-recommendations', '.isoa-wrapper-radio', '.udm-primary-delivery-message:has(.prime-signup-ingress)', 'span[data-csa-c-owner="PromotionsDiscovery"]:has(label[id^="greenBadge"])', '#businessPrimeDPUpsellStaticContainer', '#primeSavingsUpsellAccordionRow', '#pep_feature_div'] },
@@ -6268,7 +6271,7 @@ EXP.AmazonAdapter = (() => {
     darkInvert: ['.ssf-share-trigger', 'i.a-icon-dropdown', 'i.a-icon-popover', 'i.a-icon-section-expand', 'i.a-icon-section-collapse', 'i.a-icon-map-marker'],
     darkInvertPicture: ['img.nav-categ-image']
   });
-  return Object.freeze({ key: 'amazon', label: 'Amazon', features: Object.freeze({ coupons: true, compactSearch: true, recommendationCleanup: true }), patternIds, ID, VERSION, classify, eligible, detect, couponCandidates, cosmeticRecommendationCandidates, structuralSafety, verifyCouponTarget, sellerFacts, listingBrands, diagnose, nextEpoch, cleanup, theme: () => theme, patterns: () => detectors.map(({ id, patternId, pages }) => ({ id, patternId, pages: pages.slice() })) });
+  return Object.freeze({ key: 'amazon', label: 'Amazon', features: Object.freeze({ coupons: true, compactSearch: true, recommendationCleanup: true }), patternIds, ID, VERSION, classify, eligible, detect, couponCandidates, cosmeticRecommendationCandidates, structuralSafety, verifyCouponTarget, sellerFacts, listingBrands, diagnose, nextEpoch, cleanup, theme: () => theme, patterns: () => detectors.map(detector => ({ id: detector.id, patternId: detector.patternId, pages: detector.pages.slice(), complete: complete(detector) })) });
 })();
 EXP.Retailers.register(EXP.AmazonAdapter);
 
@@ -6557,7 +6560,7 @@ EXP.ShopifyAdapter = (() => {
     return found;
   }
   const base = EXP.createRetailerModule({
-    key:'shopify', label:'Shopify store', hosts:[],
+    key:'shopify', label:'Shopify Store', hosts:[],
     eligible: () => !CHECKOUT.test(location.pathname) && isStorefront(),
     routes:[[CHECKOUT,'checkout'],[/^\/cart(?:\/|$)/,'cart'],[/\/products\//,'product'],[/^\/(?:collections|search)(?:\/|$)/,'search']],
     detectors:[
@@ -6649,6 +6652,7 @@ EXP.ShopifyAdapter = (() => {
   const outermostFixed = (node) => fixedLayer(node) || (getComputedStyle(node).position === 'fixed' ? node : null);
   // Many stores lock scrolling after the pop-up appears. Once that happens, the hidden pop-up is handed back for good.
   const hiddenLayers = new Set();
+  const hiddenByWard = (layer) => hiddenLayers.has(layer) && layer.dataset.wardAction === 'hide';
   const returned = new WeakSet();
   const released = new Map();
   const MAX_RELEASES = 5;
@@ -6723,7 +6727,8 @@ EXP.ShopifyAdapter = (() => {
       for (const field of query(root, 'input[type="email"],input[type="tel"],input[name*="email" i]')) {
         const layer = fixedLayer(field);
         if (!eligible(layer) || (locked && !providerOf(layer))) continue;
-        if (!onScreen(layer)) { recheckFade(layer); continue; }
+        // Hidden by WARD, a pop-up has no size. It stays found, or the next change on the page would bring it back.
+        if (!onScreen(layer) && !(hiddenByWard(layer) && !providerOf(layer))) { recheckFade(layer); continue; }
         if (promotional(layer)) found.add(layer);
       }
       for (const provider of PROVIDERS) for (const marker of query(root, provider.marker)) {
@@ -6732,7 +6737,7 @@ EXP.ShopifyAdapter = (() => {
         if (!eligible(layer)) continue;
         // Our hidden ancestor gives the iframe an empty rectangle. Keep its detection until
         // the provider actually closes; otherwise the next scan restores it and its scroll lock.
-        const managedHidden = hiddenLayers.has(layer) && layer.dataset.wardAction === 'hide' && providerActive(layer, provider) !== false;
+        const managedHidden = hiddenByWard(layer) && providerActive(layer, provider) !== false;
         if (!onScreen(shown) && !managedHidden) { recheckFade(shown); continue; }
         if (provider.frame || promotional(layer)) found.add(layer);
       }
@@ -7786,7 +7791,7 @@ EXP.Actions = (() => {
 
     // A label beside a list item would become an item of its own (a full-height "card" in a results grid,
     // or an orphan when a content blocker has hidden the item), so it goes inside the item instead.
-    if (kind === 'annotation' && record.node.localName === 'li') record.node.prepend(element);
+    if (kind !== 'collapse' && record.node.localName === 'li') record.node.prepend(element);
     else record.node.insertAdjacentElement('afterend', element);
     record.companion = element;
   }
@@ -8257,7 +8262,7 @@ EXP.Engine = (() => {
     let action;
     let reason;
     if (settings.contentAction === 'hide' || settings.contentAction === 'dim') {
-      action = pattern.allowedActions.includes(settings.contentAction) ? settings.contentAction : 'dim';
+      action = [settings.contentAction, 'dim', 'annotate'].find(option => pattern.allowedActions.includes(option)) || 'allow';
       reason = 'content-action';
     } else if (settings.protectionLevel === 'essential') {
       if (pattern.essentialPolicy === 'complete-placement-only' && evidence.structuralSafe === true) {
@@ -8438,12 +8443,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.13.3';
+EXP.VERSION = '3.13.4';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.13.3': ["Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.","WARD's own labels on store pages match Dark mode and are easier to read."],
+    '3.13.4': ["On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.","With Content Action set to Hide or Dim, struck-through prices are no longer dimmed, and Protect Again stays inside its item instead of taking a place of its own.","Coverage lists the protections on Amazon, and Page Activity shows one Allow button for each kind of content.","Built on Core 3.19.2."],
+    '3.13.3': [],
     '3.13.2': [],
     '3.13.1': [],
     '3.13.0': [],
@@ -8830,13 +8836,14 @@ EXP.UI = (() => {
       row('Temporarily Revealed','',el('span','tag',String(revealed.length)))
     );
 
-    const actionCounts = Object.entries(activity.breakdown).sort(([a],[b]) => a.localeCompare(b));
-    if (actionCounts.length) {
+    const actionCounts = new Map();
+    for (const [key, count] of Object.entries(activity.breakdown)) {
+      const actionName = key.split(':')[1];
+      actionCounts.set(actionName,(actionCounts.get(actionName) || 0) + count);
+    }
+    if (actionCounts.size) {
       const summary = el('div','activity-breakdown');
-      for (const [key, count] of actionCounts) {
-        const [, actionName] = key.split(':');
-        summary.append(el('span','tag',`${count} ${actionName}`));
-      }
+      for (const [actionName, count] of [...actionCounts].sort(([a],[b]) => a.localeCompare(b))) summary.append(el('span','tag',`${count} ${actionName}`));
       box.append(summary);
     }
 
@@ -8881,8 +8888,10 @@ EXP.UI = (() => {
           })
         ));
       }
-      const explain=el('p','','Show temporarily restores the content. Allow here remembers this protection type for this page only.');current.prepend(explain);
-      for(const item of interventions.slice(0,8))current.append(action('Allow '+(EXP.Patterns.get(item.patternId)?.label||'content')+' here',()=>{const state=EXP.Settings.snapshot();const path=location.hostname+location.pathname;const pageExceptions=[...(state.pageExceptions||[]).filter(v=>v.path!==path||v.patternId!==item.patternId),{path,patternId:item.patternId}];update({pageExceptions},'page-exception');notify('This protection type is now allowed on this page.');refreshActivity();}));
+      for(const patternId of new Set(interventions.map(item=>item.patternId))){
+        const allow=action('Allow '+(EXP.Patterns.get(patternId)?.label||'content')+' here',()=>{const state=EXP.Settings.snapshot();const path=location.hostname+location.pathname;const pageExceptions=[...(state.pageExceptions||[]).filter(v=>v.path!==path||v.patternId!==patternId),{path,patternId}];update({pageExceptions},'page-exception');notify('This protection type is now allowed on this page.');refreshActivity();});
+        ExtraPotionsCore.setMenuHelp(allow,'Remembers this protection type for this page only.');current.append(allow);
+      }
       box.append(current);
     }
     container.replaceChildren(box);
@@ -9430,7 +9439,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.13.3';
+EXP.VERSION = '3.13.4';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;

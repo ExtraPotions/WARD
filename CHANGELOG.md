@@ -1,3 +1,10 @@
+## 3.13.4 - 2026-12-25
+
+- On Shopify stores, a hidden sign-up pop-up stays hidden. Before, it came back whenever something on the page changed.
+- With Content Action set to Hide or Dim, struck-through prices are no longer dimmed, and Protect Again stays inside its item instead of taking a place of its own.
+- Coverage lists the protections on Amazon, and Page Activity shows one Allow button for each kind of content.
+- Built on Core 3.19.2.
+
 ## 3.13.3 - 2026-12-11
 
 - Dark mode text, links, borders, icons and menu arrows are easier to read on store pages, including coloured headers, sale badges and buttons.
