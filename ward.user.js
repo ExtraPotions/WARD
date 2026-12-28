@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.14.0
+// @version      3.14.1
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.","Seller notes on Walmart, dollar-off promo codes on Amazon, and a switch to turn WARD off for one Shopify store. One trusted brand can be removed without clearing the list.","Each strip says what it hides and is easier to tap. On Amazon and eBay a hidden ad no longer comes back by itself, and on eBay content opened with Show stays open.","Built on Core 3.19.2."]
+// WARD notes: ["A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.","On Amazon search, sponsored rows such as Shop by brand and Trending now are hidden like other ads.","On Etsy, the reference-price label no longer runs into the next listing.","Built on Core 3.19.3."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -2344,7 +2344,7 @@ const ExpMenuLayout = (() => {
     @media(forced-colors:active){${S} :is(button,input,select,textarea,summary){forced-color-adjust:auto!important;border-color:ButtonText!important}${C} button[role=switch]::before{background:ButtonFace!important;border:1px solid ButtonText!important}${C} button[role=switch][aria-checked=true]::before{background:Highlight!important}${C} button[role=switch]::after{background:ButtonText!important}${C} [data-exp-system-item=reset]>button{background:ButtonFace!important;color:ButtonText!important}${C} button[aria-pressed=true]{forced-color-adjust:none!important;border-color:Highlight!important;background:Highlight!important;color:HighlightText!important}}
   `;
   const paths={gift:'M3 7h14v4H3Zm2 4v7h10v-7M10 7v11M10 7C4 7 4 1 7 2c3 0 3 5 3 5Zm0 0c6 0 6-6 3-5-3 0-3 5-3 5Z',sliders:'M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-8 1v4',system:'M10 4.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Zm0 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0-6v2.5m0 11V18M2 10h2.5m11 0H18M4.34 4.34l1.77 1.77m7.78 7.78 1.77 1.77m0-11.32-1.77 1.77m-7.78 7.78-1.77 1.77',brush:'m4 15 9-11 3 3-9 10H3v-3',shield:'M10 2 3 5v5c0 4 7 8 7 8s7-4 7-8V5Z',bag:'M4 6h12v12H4ZM7 6V4a3 3 0 0 1 6 0v2',sparkle:'m10 2 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z',feed:'M3 3h14v14H3ZM6 6h8M6 10h8m-8 4h5',read:'M3 3h6l1 2 1-2h6v14h-6l-1 1-1-1H3Zm7 2v13',filter:'M3 4h14l-5 6v7l-4-2v-5Z',screen:'M2 4h16v10H2Zm5 13h6m-3-3v3',globe:'M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM2 10h16M10 2c3 3 3 13 0 16M10 2c-3 3-3 13 0 16',people:'M7 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-5 8v-3a5 5 0 0 1 10 0v3m1-9a3 3 0 0 0 0-6m1 9a4 4 0 0 1 4 4v2'};
-  const iconFor={campaigns:'gift',drops:'gift',settings:'sliders',advanced:'sliders',look:'brush',appearance:'brush',system:'system',protect:'shield',protection:'shield',amazon:'bag',walmart:'bag',ebay:'bag',etsy:'bag',target:'bag','best buy':'bag',retailer:'bag',highlights:'sparkle',feed:'feed',read:'read',filters:'filter',people:'people',streams:'screen','current site':'globe',site:'globe'};
+  const iconFor={campaigns:'gift',drops:'gift',settings:'sliders',advanced:'sliders',look:'brush',appearance:'brush',system:'system',protect:'shield',protection:'shield',amazon:'bag',walmart:'bag',ebay:'bag',etsy:'bag',target:'bag','best buy':'bag','shopify store':'bag',store:'bag',retailer:'bag',highlights:'sparkle',feed:'feed',read:'read',filters:'filter',people:'people',streams:'screen','current site':'globe',site:'globe'};
   function mount({panel}){
     const doc=panel.ownerDocument,view=doc.defaultView,wrapped=new Map(),groups=new Set(),icons=new Set(),moves=[];
     const updateFace=select=>{const face=wrapped.get(select)?.face;if(face){const original=select.selectedOptions[0]?.textContent||'',text=({automatic:'Auto','follow system':'System','inherit global':'Global','original text':'Original','announce on focus':'On Focus','follow campaign order':'Campaign Order','keep an earning stream':'Keep Earning','manual stream protected':'Manual Hold'})[original.toLowerCase()]||original;if(face.textContent!==text)face.textContent=text;}};
@@ -2732,7 +2732,7 @@ const ExpLauncherFlyout = (() => {
 // exp-core owns shared UI, launcher, diagnostics, update, and coordination behavior.
 const ExtraPotionsCore = (() => {
   'use strict';
-  const version = '3.19.2';
+  const version = '3.19.3';
   const sourceVersion = version; // Backward-compatible alias for Core's own foundation version.
   const SUPPORT_URL = 'https://ko-fi.com/expdare';
   const protocol = 'exp-core-coordination-v1';
@@ -6077,7 +6077,11 @@ EXP.AmazonAdapter = (() => {
   // Their iframe/carousel children belong to the ad and can hide with the unit.
   const heroWrapperSelector = '#hqpWrapper, #heroQuickPromoContainer, div.celwidget[data-feature-name="heroQuickPromo"]';
   const sponsoredWrapperSelector = `div.ape-wrapper[id^="ape_"][id$="_wrapper"], ${heroWrapperSelector}`;
-  const sponsoredSearchSelector = '.s-result-item.AdHolder, .s-result-item:has(.sb-desktop)';
+  // A result row whose widget carries Amazon's own row-level Sponsored label (Shop by feature, Trending now,
+  // Shop by brand) is a complete ad unit too. Only a label of the row itself counts: a row that wraps another
+  // result row with the label is not the ad, the inner row is.
+  const ownRowLabel = (label) => `.s-result-item:has(${label}):not(:has(.s-result-item ${label}))`;
+  const sponsoredSearchSelector = ['.s-result-item.AdHolder', ...['.sb-desktop', '.s-widget-sponsored-label-text', '.sb-mbc-sponsored-label'].map(ownRowLabel)].join(', ');
   const completeSponsoredSelectors = [
     '[data-component-type="s-sponsored-result"]',
     sponsoredSearchSelector,
@@ -7893,8 +7897,17 @@ EXP.Actions = (() => {
 
     // A label beside a list item would become an item of its own (a full-height "card" in a results grid,
     // or an orphan when a content blocker has hidden the item), so it goes inside the item instead.
+    // A label inside a one-line row (Etsy's price line) cannot wrap and runs into the next card, so it goes after the row.
+    let anchor = record.node;
+    if (kind === 'annotation') {
+      for (let up = anchor.parentElement; up && up !== document.body && up.localName !== 'li'; up = up.parentElement) {
+        const style = getComputedStyle(up);
+        if (style.whiteSpace !== 'nowrap' && style.textWrapMode !== 'nowrap') break;
+        anchor = up;
+      }
+    }
     if (kind !== 'collapse' && record.node.localName === 'li') record.node.prepend(element);
-    else record.node.insertAdjacentElement('afterend', element);
+    else anchor.insertAdjacentElement('afterend', element);
     record.companion = element;
   }
 
@@ -8545,12 +8558,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.14.0';
+EXP.VERSION = '3.14.1';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.14.0': ["Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.","Seller notes on Walmart, dollar-off promo codes on Amazon, and a switch to turn WARD off for one Shopify store. One trusted brand can be removed without clearing the list.","Each strip says what it hides and is easier to tap. On Amazon and eBay a hidden ad no longer comes back by itself, and on eBay content opened with Show stays open.","Built on Core 3.19.2."],
+    '3.14.1': ["A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.","On Amazon search, sponsored rows such as Shop by brand and Trending now are hidden like other ads.","On Etsy, the reference-price label no longer runs into the next listing.","Built on Core 3.19.3."],
+    '3.14.0': [],
     '3.13.4': [],
     '3.13.3': [],
     '3.13.2': [],
@@ -9557,7 +9571,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.14.0';
+EXP.VERSION = '3.14.1';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;

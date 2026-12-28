@@ -1,3 +1,10 @@
+## 3.14.1 - 2026-12-28
+
+- A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.
+- On Amazon search, sponsored rows such as Shop by brand and Trending now are hidden like other ads.
+- On Etsy, the reference-price label no longer runs into the next listing.
+- Built on Core 3.19.3.
+
 ## 3.14.0 - 2026-12-25
 
 - Search on Target and Best Buy: whole sponsored results, ads and sponsored carousels are hidden. Best Buy’s product pages and deal messages are recognized again.
