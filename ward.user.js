@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WARD
 // @namespace    https://github.com/ExtraPotions
-// @version      3.14.1
+// @version      3.14.2
 // @run-at       document-start
 // @description  Local retail-pressure protection for Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores.
 // @icon         https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg
@@ -35,7 +35,7 @@
 // @grant        GM_addStyle
 // @connect      api.github.com
 // ==/UserScript==
-// WARD notes: ["A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.","On Amazon search, sponsored rows such as Shop by brand and Trending now are hidden like other ads.","On Etsy, the reference-price label no longer runs into the next listing.","Built on Core 3.19.3."]
+// WARD notes: ["The icon is part of the script now. Before, every store page loaded it from GitHub, so GitHub could see which store you were on.","Report a Problem tells GitHub only the product and its version. A short report goes to your clipboard, for you to read and paste.","The update check is anonymous: your GitHub cookies stay out of it. After a Reset, no open store tab brings old settings back. The privacy page is corrected and now called Your Data.","Built on Core 3.19.4."]
 // WARD Manager Metadata
 // Description: Local retail-pressure protection, for supported retailers and Shopify stores. Loads on every https page and exits at once unless the page is a listed store or a Shopify storefront.
 // Tags: shopping, dark-patterns, privacy
@@ -62,7 +62,7 @@ const EXP = Object.create(null);
 const wardGate = (storeHosts, run) => {
   // EXP.storeHost: only the named stores can hold settings an older WARD wrote into the page (see settings.js).
   if (storeHosts.includes(location.hostname)) { EXP.storeHost = true; run(); return; }
-  if (window.top !== window.self || /\/checkouts?\//.test(location.pathname)) return;
+  if (window.top !== window.self || /\/checkouts?(?:\/|$)/.test(location.pathname)) return;
   const check = () => { if (document.querySelector('#shopify-features,meta[name="shopify-digital-wallet"],meta[name="shopify-checkout-api-token"]')) run(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check, { once: true });
   else check();
@@ -639,23 +639,39 @@ const ExtraPotionsDiagnostics = (() => {
   const entries = [], hooks = [], registrations = new Map();
   const startedAt = new Date().toISOString();
   let omitted = 0, recording = false, active = true;
+  // The names pages give to sign-in data: inside a text, as the key of a value, or beside a value they log.
+  const HEADERS = 'authorization|cookie', SIGN_IN = 'token|passw|passphrase|secret|credential|csrf|session[-_]?id(?!ent)|api[-_]?key';
+  const HEADER_TEXT = new RegExp(`((?:${HEADERS})[\\w-]{0,40})[\\\\"'\`]*\\s*[:=]\\s*[^\\n]*`, 'gi');
+  const SIGN_IN_TEXT = new RegExp(`((?:${SIGN_IN})[\\w-]{0,40})[\\\\"'\`]*\\s*[:=]\\s*(?!\\[redacted\\])(?:"(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|[^\\n]*)`, 'gi');
+  const SIGN_IN_NAME = new RegExp(`${HEADERS}|${SIGN_IN}`, 'i');
   // Cut before matching: a page can log any amount of text, and every pattern below runs on it.
-  const redact = value => String(value).slice(0, 4000)
-    .replace(/https?:\/\/[^\s"<>]+/gi, '[url]')
+  const MATCHED = 4000;
+  const namesSignIn = value => typeof value === 'string' && SIGN_IN_NAME.test(value.slice(0, MATCHED));
+  const redact = value => String(value).slice(0, MATCHED)
+    .replace(/\b(?:https?|wss?|file):\/\/[^\s"<>]+/gi, '[url]')
     .replace(/[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.[a-z]{2,24}/gi, '[email]')
-    .replace(/\b(Bearer|OAuth)\s+\S+/gi, '$1 [redacted]')
-    .replace(/\b(token|password|secret|authorization|cookie)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    // What names itself sign-in data goes: a header, which can hold several values, with all that follows on its line,
+    // anything else up to the closing quote, or without quotes the same way. A stored text is cleaned again in a report.
+    .replace(HEADER_TEXT, '$1=[redacted]')
+    .replace(SIGN_IN_TEXT, '$1=[redacted]')
+    .replace(/\b(Bearer|Basic|OAuth)\s+\S+/gi, '$1 [redacted]')
     .replace(/\b\d{3}-\d{7}-\d{7}\b/g, '[order-id]')
-    .replace(/\b[A-Za-z0-9_-]{40,}\b/g, '[opaque-id]')
+    .replace(/\b(?:eyJ[\w-]+(?:\.[\w-]+)+|[A-Za-z0-9_-]{40,})\b/g, '[opaque-id]')
     // Twitch's sign-in token (30 lowercase letters and digits) and 32-digit hex device IDs.
     .replace(/\b(?:[a-z0-9]{30}|[a-f0-9]{32})\b/g, '[opaque-id]')
     .slice(0, 2000);
+  // Addresses without their https: another host's, a path of the page's own, and a query or fragment by itself.
+  const withoutPaths = text => text
+    .replace(/(?<![\w:/])\/\/[^\s"'`<>]+/g, '[url]')
+    .replace(/(?<![\w/)\]])\.{0,2}\/(?!\/)[^\s"'`<>]+/g, '[path]')
+    // A relative one: two slashes or more, or a folder and a file.
+    .replace(/(?<![\w./%~+-])[\w.%~+-]+(?:(?:\/[\w.%~+-]+){2}|\/[\w.%~+-]*\.[a-z][a-z0-9]{1,4}\b)[^\s"'`<>]*/gi, '[path]')
+    .replace(/[?&#][^\s"'`<>=]{1,60}=[^\s"'`<>]*/g, '[query]');
   // Error messages quote the selectors, JSON and paths they failed on. For messages only (not every report string,
   // and not stacks below their first line): quoted text goes unless it is one identifier such as a property name,
   // page paths and runs of three or more digits go, and the message is capped at 200 characters.
-  const cleanErrorMessage = value => redact(value)
-    .replace(/(?<![\w])(["'`])((?:\\.|(?!\1)[^\\])*)\1(?![\w])/g, (match, quote, inner) => /^[A-Za-z_$][\w$]{0,40}$/.test(inner) ? match : quote + '…' + quote)
-    .replace(/(^|[\s(=:,[])\/(?!\/)[\w.~%@+-]+(?:\/[\w.~%@+-]*)*/g, '$1[path]')
+  const cleanErrorMessage = value => withoutPaths(redact(value)
+    .replace(/(?<![\w])(["'`])((?:\\.|(?!\1)[^\\])*)\1(?![\w])/g, (match, quote, inner) => /^[A-Za-z_$][\w$]{0,40}$/.test(inner) ? match : quote + '…' + quote))
     .replace(/\d{3,}/g, '#')
     .replace(/\s*\n\s*/g, ' ')
     .slice(0, 200);
@@ -675,33 +691,39 @@ const ExtraPotionsDiagnostics = (() => {
     // Frames only (Firefox, Safari): kept, unless the first line is a header in disguise ("Name: …@file:1:2").
     else if (STACK_FRAME.test(first) && first !== label && !first.startsWith(label + ':')) frames = raw.split('\n').filter(line => STACK_FRAME.test(line));
     // Any other header (a stack captured before the message changed) is not trusted: no frames.
-    return `${redact(label)}: ${cleanErrorMessage(text)}` + (frames.length ? '\n' + redact(frames.join('\n')) : '');
+    // The script's own lines lie at the address of the extension that runs it, and say where the fault is.
+    const cleaned = redact(frames.join('\n')).split('\n').map(line => /-extension:\/\//.test(line) ? line : withoutPaths(line)).join('\n');
+    return `${redact(label)}: ${cleanErrorMessage(text)}` + (frames.length ? '\n' + cleaned : '');
   };
   const RESOURCE_INITIATOR_TYPES = new Set(['audio','beacon','css','embed','fetch','font','iframe','img','link','navigation','object','ping','script','track','video','xmlhttprequest','other']);
   const resourceInitiatorType = value => {
     const type = String(value || '').trim().toLowerCase();
     return RESOURCE_INITIATOR_TYPES.has(type) ? type : 'other';
   };
-  function clean(value, depth = 0, seen = new WeakSet()) {
+  function clean(value, depth = 0, seen = new WeakSet(), text = redact, logged = false) {
     if (depth > 8) return '[depth limit]';
-    if (typeof value === 'string') return redact(value);
+    if (typeof value === 'string') return text(value);
     if (typeof value === 'bigint') return String(value);
     if (typeof value === 'function' || typeof value === 'symbol') return undefined;
     if (!value || typeof value !== 'object') return value;
     if (value instanceof Node || value === window) return undefined;
     if (seen.has(value)) return '[circular]';
     seen.add(value);
+    // In what a page logs or rejects, a value can also stand beside its name: console.log('token', value), { name: 'password', value }.
+    const cleanAll = items => {
+      const named = logged && items.some(namesSignIn);
+      return items.map(item => named && !namesSignIn(item) ? '[redacted]' : clean(item, depth + 1, seen, text, logged));
+    };
     try {
       if (value instanceof Error) return { name: redact(value.name), message: cleanErrorMessage(value.message), stack: cleanErrorStack(value.stack || '', value.message, value.name) };
-      if (Array.isArray(value)) return value.slice(0, 100).map(item => clean(item, depth + 1, seen));
-      const result = {};
-      for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value)).slice(0, 150)) {
-        if (/token|cookie|authorization|password|secret|pageText|innerHTML|outerHTML|formValue|matchText|__proto__|constructor|prototype/i.test(key)) continue;
-        if (!('value' in descriptor)) continue;
-        const item = clean(descriptor.value, depth + 1, seen);
-        const safeKey = redact(key);
-        if (item !== undefined && safeKey) result[safeKey] = item;
-      }
+      if (Array.isArray(value)) return cleanAll(value.slice(0, 100));
+      const fields = Object.entries(Object.getOwnPropertyDescriptors(value)).slice(0, 150).filter(([key, field]) => 'value' in field
+        && !namesSignIn(key) && !/pageText|innerHTML|outerHTML|formValue|matchText|__proto__|constructor|prototype/i.test(key));
+      const items = cleanAll(fields.map(([, field]) => field.value)), result = {};
+      fields.forEach(([key], index) => {
+        const safeKey = text(key);
+        if (items[index] !== undefined && safeKey) result[safeKey] = items[index];
+      });
       return result;
     } catch { return '[unavailable]'; } finally { seen.delete(value); }
   }
@@ -709,7 +731,7 @@ const ExtraPotionsDiagnostics = (() => {
     if (recording || !active) return;
     recording = true;
     try {
-      entries.push({ at: new Date().toISOString(), level, kind, values: clean(values.slice(0, 10)) });
+      entries.push({ at: new Date().toISOString(), level, kind, values: clean(values.slice(0, 10), 0, new WeakSet(), value => withoutPaths(redact(value)), /console|rejection/.test(kind)) });
       if (entries.length > LIMIT) { entries.shift(); omitted += 1; }
     } catch {} finally { recording = false; }
   }
@@ -1556,7 +1578,7 @@ function createProductLifecycle(shared) {
       core: { version: VERSION, protocol: PROTOCOL, capabilities: [...CAPABILITIES] },
       products: [...products.values()].map(({ manifest, state }) => ({ id: manifest.id, version: manifest.version, state })),
       metrics: { ...metrics, uptimeMs: Date.now() - metrics.startedAt },
-      errors: errors.map(({ source, code, message }) => ({ source, code, message }))
+      errors: errors.map(({ at, source, code, message }) => ({ at, source, code, message }))
     };
   }
 
@@ -1618,8 +1640,6 @@ const ExtraPotionsTools = (() => {
     d.addEventListener('toggle',()=>{if(d.open)refresh();});d.append(row,duration,temporary,out);refresh();return d;
   }
   const productRepositories = Object.freeze({dropper:'Dropper',ward:'WARD',thread:'THREAD'});
-  // GitHub prefills an issue from the link; longer links fail, so a large report goes by clipboard.
-  const ISSUE_URL_LIMIT=8000;
   const plain=(value,limit=200)=>String(value||'').replace(/https?:\/\/\S+/gi,'[link]').replace(/\S+@\S+/g,'[address]').replace(/\s+/g,' ').trim().slice(0,limit);
   function browserName(agent=''){
     const version=pattern=>(agent.match(pattern)||[])[1];
@@ -1627,12 +1647,13 @@ const ExtraPotionsTools = (() => {
     const os=/Windows/.test(agent)?'Windows':/Android/.test(agent)?'Android':/iPhone|iPad/.test(agent)?'iOS':/Mac OS X/.test(agent)?'macOS':/CrOS/.test(agent)?'ChromeOS':/Linux/.test(agent)?'Linux':'Unknown OS';
     return name+' · '+os;
   }
-  // The minimum a maintainer needs to triage, small enough to always fit in the issue link.
+  // The minimum a maintainer needs to triage, short enough to be read before it is sent.
   // Only settings that differ from the product's defaults are listed.
-  function issueSummary(report={},{settings,activity=[]}={}){
+  function issueSummary(report={},{settings,health={}}={}){
     const lines=[],add=(label,value)=>{if(value)lines.push(`- ${label}: ${value}`);};
     const self=report.plugin?.id;
     add('Product',[productRepositories[self]||self,report.plugin?.version].filter(Boolean).join(' ')+(report.technical?.core?.version?' · Core '+report.technical.core.version:''));
+    add('Status',[plain(health.label),plain(health.reason)].filter(Boolean).join(' - '));
     add('Other products on page',(report.plugin?.compatibility?.products||[]).filter(p=>p.id!==self&&p.status==='observed').map(p=>(productRepositories[p.id]||p.id)+' '+(p.versions||[]).join('/')).join(', '));
     const manager=report.technical?.manager;add('Userscript manager',manager?.name?plain(manager.name+' '+(manager.version||''),60):'');
     const env=report.environment||{};add('Browser',env.userAgent?browserName(env.userAgent):'');add('Site',plain(env.hostname,100));
@@ -1641,29 +1662,23 @@ const ExtraPotionsTools = (() => {
       const changed=Object.keys(settings.current).filter(key=>JSON.stringify(settings.current[key])!==JSON.stringify(settings.defaults[key])).slice(0,25);
       add('Settings changed from defaults',changed.map(key=>`${key}: ${plain(JSON.stringify(settings.current[key]),60)}`).join(', ')||'none');
     }
-    const errors=[...(report.core?.errors||[]).map(e=>[e.source,e.code,e.message].filter(Boolean).join(' ')),...(report.console?.entries||[]).filter(e=>/error|warn/.test(e.level)).map(e=>e.message||e.text||'')].filter(Boolean).slice(-5);
-    if(errors.length)lines.push('- Recent errors:',...errors.map(e=>'  - '+plain(e,200)));
-    const recent=activity.map(entry=>plain(entry,120)).filter(Boolean).slice(-5);
-    if(recent.length)lines.push('- Recent activity:',...recent.map(e=>'  - '+e));
+    // A recorded message is a list of values: texts, and errors with a name and a message.
+    const said=entry=>(entry.values||[]).map(v=>typeof v==='string'?v:v?.message?[v.name,v.message].filter(Boolean).join(': '):'').filter(Boolean).join(' ');
+    const errors=[...(report.core?.errors||[]).map(e=>[e.at,[e.source,e.code,e.message].filter(Boolean).join(' ')]),...(report.console?.entries||[]).filter(e=>/error|warn/.test(e.level)).map(e=>[e.at,said(e)])]
+      .filter(([,text])=>text).sort(([a],[b])=>new Date(a||0)-new Date(b||0)).slice(-5);
+    if(errors.length)lines.push('- Recent errors:',...errors.map(([,text])=>'  - '+plain(text,200)));
+    const recent=(Array.isArray(report.activity)?report.activity:[]).filter(e=>e?.message).slice(-5);
+    if(recent.length)lines.push('- Recent activity:',...recent.map(e=>'  - '+new Date(e.at).toLocaleTimeString()+' · '+plain(e.message,120)));
     return lines.join('\n');
   }
-  function productIssueUrl(id, version, {health,diagnostics,copied=false,summary=''}={}) {
+  // The address of GitHub's form says only the product and its version. The report is on the clipboard, so it reaches
+  // GitHub when the person has read it, pasted it and sent the form.
+  function productIssueUrl(id, version, {copied=false}={}) {
     if (!Object.hasOwn(productRepositories,id)) throw new Error('Unknown product');
     const product=productRepositories[id];
     const safeVersion=/^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(String(version))?String(version):'unknown';
-    // Status is the product's own plain-language health text with links and addresses removed.
-    // Diagnostics are the product's own redacted report, attached only when the person reports.
-    const status=health&&plain(health.label)?`\nStatus: ${plain(health.label)}${plain(health.reason)?' - '+plain(health.reason):''}\n`:'';
-    const template=`Product: ${product} v${safeVersion}\n${status}\nWhat happened?\n\nSteps to reproduce\n1. \n\nExpected behavior\n\nActual behavior\n\n`+(summary?`Summary (review and remove anything private before submitting)\n${summary}\n\n`:'Browser and userscript manager\n\n');
-    const link=body=>'https://github.com/ExtraPotions/'+product+'/issues/new?title='+encodeURIComponent('['+product+' '+safeVersion+'] Issue')+'&body='+encodeURIComponent(body);
-    if(diagnostics&&typeof diagnostics==='object'){
-      const review='Full diagnostics\n';
-      for(const text of [JSON.stringify(diagnostics,null,2),JSON.stringify(diagnostics)]){const url=link(template+review+'```json\n'+text+'\n```\n');if(url.length<=ISSUE_URL_LIMIT)return url;}
-      const url=link(template+review+(copied?'The full diagnostics were copied to your clipboard when you selected Report a Problem. Paste them here if asked.\n':'Select Copy diagnostics and paste the full diagnostics here if asked.\n'));
-      if(url.length<=ISSUE_URL_LIMIT||summary.length<=1500)return url;
-      return productIssueUrl(id,version,{health,diagnostics,copied,summary:summary.slice(0,1500)});
-    }
-    return link(template+'Diagnostics (optional)\nSelect Copy diagnostics, paste them here, and remove anything private.\n');
+    const body=`Product: ${product} v${safeVersion}\n\nWhat happened?\n\nSteps to reproduce\n1. \n\nExpected behavior\n\nActual behavior\n\n`+(copied?'Report\n(It is on your clipboard. Paste it here and remove what you do not want to share.)\n':'Browser and userscript manager\n\n');
+    return 'https://github.com/ExtraPotions/'+product+'/issues/new?title='+encodeURIComponent('['+product+' '+safeVersion+'] Issue')+'&body='+encodeURIComponent(body);
   }
   const productTimelines=new Map(),resettingProducts=new Set();
   const productDataResetting=id=>resettingProducts.has(id);
@@ -1671,7 +1686,7 @@ const ExtraPotionsTools = (() => {
     if (!Object.hasOwn(productRepositories,id)) throw new Error('Unknown product');
     resettingProducts.add(id);
     try {
-    const owns=key=>key.startsWith(`exp:v3:${id}:`)||legacyKeys.some(base=>key===base||key.startsWith(base+':account:'));
+    const owns=key=>key.startsWith(`exp:v3:${id}:`)||legacyKeys.some(base=>key===base||key.startsWith(base+':'));
     const known=new Set([`exp:v3:${id}:settings`,`exp:v3:${id}:update-cache`,`exp:v3:${id}:installed-version`,`exp:v3:${id}:last-version-v2`,...legacyKeys]);
     for(const storageName of ['localStorage','sessionStorage']) {
       let storage;try{storage=globalThis[storageName];}catch{throw new Error('Could not access product storage.');}if(!storage)continue;
@@ -1680,6 +1695,7 @@ const ExtraPotionsTools = (() => {
     }
     try{if(typeof GM_listValues==='function')for(const key of GM_listValues())if(owns(key))known.add(key);}catch{throw new Error('Could not list product storage.');}
     for(const key of known){if(typeof GM_deleteValue==='function')GM_deleteValue(key);else if(typeof GM_setValue==='function')GM_setValue(key,undefined);}
+    if(typeof GM_listValues==='function'&&GM_listValues().some(owns))throw new Error('Could not clear '+id+' data.');
     productTimelines.delete(id);
     return [...known];
     } catch(error){resettingProducts.delete(id);throw error;}
@@ -1736,17 +1752,16 @@ const ExtraPotionsTools = (() => {
     if(copy&&show){pair.insertBefore(show,copy);if(!pair.querySelector(':scope > [data-exp-diagnostics-label]')){const label=document.createElement('span');label.dataset.expDiagnosticsLabel='1';label.textContent='Diagnostics';pair.prepend(label);}pair.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px';ExpMenuHelp.setMenuHelp(copy,'Copy a fresh diagnostic snapshot for troubleshooting. Review it for private data before sharing.');}
     const output=diagnostics.querySelector?.('pre');if(output)output.style.cssText+=';max-height:240px;overflow:auto';
     const health=()=>({label:timeline.querySelector?.('[data-exp-health-state]')?.textContent||'',reason:timeline.querySelector?.('[data-exp-health-reason]')?.textContent||''});
-    // Each report takes a fresh diagnostics report, copies it, and attaches it to the issue when it fits.
+    // Each press makes a fresh report and copies its short form.
     const report=wide(button('Report a Problem',async()=>{
       if(report.disabled)return;report.disabled=true;
-      let data=null,copied=false;
-      try{const source=typeof ExtraPotionsDiagnostics==='object'?ExtraPotionsDiagnostics.reportSource?.(diagnostics):null;if(source)data=await source();}catch{}
-      if(data){try{await navigator.clipboard.writeText(JSON.stringify(data,null,2));copied=true;}catch{}}
-      let summary='';
-      if(data){try{let settings=null;try{settings=issueSettings?.()||null;}catch{}
-        const reason=health().reason.trim(),activity=[...(timeline.querySelectorAll?.('p')||[])].map(p=>p.textContent.trim()).filter(text=>text&&text!==reason).slice(-5);
-        summary=issueSummary(data,{settings,activity});}catch{}}
-      try{const link=document.createElement('a');link.href=productIssueUrl(id,version,{health:health(),diagnostics:data,copied,summary});link.target='_blank';link.rel='noopener noreferrer';link.click();}
+      let copied=false;
+      try{let data=await ExtraPotionsDiagnostics.reportSource(diagnostics)();
+        // A product may keep its own report to its own facts; this one also needs versions, browser and script manager.
+        if(!data.plugin)data=ExtraPotionsCore.createDiagnosticsReport(id,data);
+        let settings=null;try{settings=issueSettings?.()||null;}catch{}
+        await navigator.clipboard.writeText(issueSummary(data,{settings,health:health()}));copied=true;}catch{}
+      try{const link=document.createElement('a');link.href=productIssueUrl(id,version,{copied});link.target='_blank';link.rel='noopener noreferrer';link.click();}
       finally{report.disabled=false;}
     }));
     report.dataset.expSystemReport='1';
@@ -2732,7 +2747,7 @@ const ExpLauncherFlyout = (() => {
 // exp-core owns shared UI, launcher, diagnostics, update, and coordination behavior.
 const ExtraPotionsCore = (() => {
   'use strict';
-  const version = '3.19.3';
+  const version = '3.19.4';
   const sourceVersion = version; // Backward-compatible alias for Core's own foundation version.
   const SUPPORT_URL = 'https://ko-fi.com/expdare';
   const protocol = 'exp-core-coordination-v1';
@@ -5253,6 +5268,8 @@ const ExtraPotionsCore = (() => {
         GM_xmlhttpRequest({
           method:'GET',
           url:ENDPOINT,
+          // Without the browser's GitHub cookies: the check is nobody's in particular.
+          anonymous:true,
           timeout:10000,
           headers:{ Accept:'application/vnd.github+json', 'Cache-Control':'no-cache', Pragma:'no-cache' },
           onload(response) {
@@ -5678,8 +5695,15 @@ EXP.Settings = (() => {
   const key = (name) => `${PREFIX}:${name}`;
   let storageError='',invalidSaved,unsaved=false,readFailed=false;
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // A Reset counts up. A page saves only while it sees the count it loaded its settings with, so it can't bring back
+  // what was deleted. A count that can't be read says nothing, so then nothing is saved either.
+  const RESETS='exp:resets:ward';
+  const resets=()=>typeof GM_getValue==='function'?Number(GM_getValue(RESETS,0))||0:0;
+  let loadedResets;
+  const outdated=()=>{try{return resets()!==loadedResets;}catch{return false;}};
   function managerWrite(storageKey,value) {
     if(typeof GM_setValue!=='function'||typeof GM_getValue!=='function')throw Error('Manager storage is unavailable. Changes are temporary.');
+    if(resets()!==loadedResets)throw Error('Reset since this page loaded');
     GM_setValue(storageKey,ExtraPotionsCore.cloneSettings(value));
     if(!same(GM_getValue(storageKey,undefined),value))throw Error('Settings were not saved. Retry saving.');
   }
@@ -5718,7 +5742,7 @@ EXP.Settings = (() => {
     try {managerWrite(storageKey,value);unsaved=false;storageError='';
       try{archivePageCopy(storageKey);}catch{storageError='Settings saved. A legacy page copy could not be archived.';}
       return true;
-    }catch{unsaved=true;storageError='Settings are temporary. Storage is unavailable; retry saving.';return false;}
+    }catch{unsaved=true;storageError=outdated()?'WARD was reset. Reload this page to save again.':'Settings are temporary. Storage is unavailable; retry saving.';return false;}
   }
   function validate(candidate) {
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw Object.assign(new Error('Settings must be an object'), { code: 'SETTINGS_TYPE' });
@@ -5747,8 +5771,11 @@ EXP.Settings = (() => {
     return next;
   }
   function load() {
+    let count;try{count=resets();}catch{}
     const stored = read('settings');
     if(unsaved&&state)return snapshot();
+    loadedResets=count;
+    if(count===undefined){readFailed=true;storageError='Saved data could not be read. Reload or export before retrying.';}
     try{state = validate(stored ?? defaults);invalidSaved=undefined;}
     catch{invalidSaved=ExtraPotionsCore.cloneSettings(stored);state=ExtraPotionsCore.cloneSettings(defaults);state.safeMode=true;storageError='Saved settings need recovery. Original data is preserved.';return snapshot();}
     if(readFailed){state.safeMode=true;return snapshot();}
@@ -5778,7 +5805,10 @@ EXP.Settings = (() => {
   function exportData() { return { product: 'ward', generation: 3, schema: SCHEMA, settings: snapshot() }; }
   function prepareImport(payload) { if (!payload || payload.product !== 'ward' || payload.generation !== 3 || payload.schema !== SCHEMA) throw Object.assign(new Error('Unsupported WARD export'), { code: 'IMPORT_SCHEMA' }); return validate(payload.settings); }
   function resetAll() {
-    ExtraPotionsCore.clearProductData('ward');
+    const before=resets(),count=value=>{if(typeof GM_setValue!=='function')return;GM_setValue(RESETS,value);if(resets()!==value)throw Error('Reset not counted');};
+    count(before+1);
+    // When it does not go through, the pages may go on saving.
+    try{ExtraPotionsCore.clearProductData('ward');}catch(error){count(before);throw error;}
     memory.clear();storageError='';invalidSaved=undefined;unsaved=false;state = ExtraPotionsCore.cloneSettings(defaults);
     for (const listener of listeners) listener(snapshot(), 'product-reset');
     return snapshot();
@@ -6648,7 +6678,7 @@ EXP.createRetailerModule = (config) => {
 // Shopify writes into every storefront, and finds placements by theme section ids, structure and wording.
 EXP.ShopifyAdapter = (() => {
   const STOREFRONT = '#shopify-features,meta[name="shopify-digital-wallet"],meta[name="shopify-checkout-api-token"]';
-  const CHECKOUT = /\/checkouts?\//;
+  const CHECKOUT = /\/checkouts?(?:\/|$)/;
   const ALL_PAGES = ['home', 'search', 'product', 'cart', 'other'];
   // Text detectors only accept short nodes, so a wrapper that happens to hold the words is never dimmed whole.
   const short = (words) => new RegExp(`^(?=[\\s\\S]{1,160}$)[\\s\\S]*?(?:${words})`, 'i');
@@ -8558,12 +8588,13 @@ EXP.Engine = (() => {
   return Object.freeze({ retry, start, stop, cleanup, navigation, rebuild, processBatch, resumeCoupons, diagnostics, get active() { return active; }, get couponQuarantined() { return couponQuarantined; } });
 })();
 
-EXP.VERSION = '3.14.1';
+EXP.VERSION = '3.14.2';
 
 EXP.ReleaseNotes = (() => {
   // Every release, for the quiet-upgrade check. The build fills this version's notes from CHANGELOG.md.
   const notes = Object.freeze({
-    '3.14.1': ["A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.","On Amazon search, sponsored rows such as Shop by brand and Trending now are hidden like other ads.","On Etsy, the reference-price label no longer runs into the next listing.","Built on Core 3.19.3."],
+    '3.14.2': ["The icon is part of the script now. Before, every store page loaded it from GitHub, so GitHub could see which store you were on.","Report a Problem tells GitHub only the product and its version. A short report goes to your clipboard, for you to read and paste.","The update check is anonymous: your GitHub cookies stay out of it. After a Reset, no open store tab brings old settings back. The privacy page is corrected and now called Your Data.","Built on Core 3.19.4."],
+    '3.14.1': [],
     '3.14.0': [],
     '3.13.4': [],
     '3.13.3': [],
@@ -8691,7 +8722,7 @@ EXP.ReleaseNotes = (() => {
 })();
 
 // exp-core owns the canonical shared UI; WARD-specific color stays declarative.
-EXP.MenuChrome = Object.freeze({ create: options => ExtraPotionsCore.create({ ...options, launcherSrc: 'https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg', productTheme: {"id":"ward","name":"WARD gem","swatch":"linear-gradient(135deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)","bg":"#101014","panel":"#19191e","line":"#3a3532","text":"#fffaf3","muted":"#b9afa7","accent":"#ffb000","accent2":"#ff4a35","skin":"linear-gradient(135deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)","skinVertical":"linear-gradient(180deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)"} }) });
+EXP.MenuChrome = Object.freeze({ create: options => ExtraPotionsCore.create({ ...options, productTheme: {"id":"ward","name":"WARD gem","swatch":"linear-gradient(135deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)","bg":"#101014","panel":"#19191e","line":"#3a3532","text":"#fffaf3","muted":"#b9afa7","accent":"#ffb000","accent2":"#ff4a35","skin":"linear-gradient(135deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)","skinVertical":"linear-gradient(180deg,#fff58a 0 34%,#ffad25 34% 67%,#ee4450 67%)"} }) });
 
 EXP.UI = (() => {
   let healthControl;
@@ -8707,8 +8738,8 @@ EXP.UI = (() => {
     if(data.adapter.health==='degraded')return {state:'attention',reason:'Some retailer detection is unavailable. Essential content is kept visible.',checkedAt};
     return {state:'working',reason:'Protection is active for supported content. Coverage varies by category.',checkedAt};
   }
-  const ICON_URL = 'https://raw.githubusercontent.com/ExtraPotions/WARD/main/assets/ward-launcher.svg';
-  const BADGE = ICON_URL;
+  // Part of the script: loaded from elsewhere, it would tell that place which store is open.
+  const BADGE = 'data:image/svg+xml,' + encodeURIComponent("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 128 128\"><style>.sm{display:none}@media (max-width:48px){.fine{display:none}}@media (max-width:28px){.lg{display:none}.sm{display:inline}}</style><g class=\"lg\" transform=\"matrix(0.7882 0 0 0.7882 -14.8177 -14.8177)\"><defs>\n<path id=\"xp\" d=\"M25.3 104.6A8 8 0 0 1 25.3 95.4L26.2 94A8 8 0 0 1 26.4 93.8L30.5 88.4A8 8 0 0 1 30.7 88.2L34.8 83.2A8 8 0 0 1 35 83L39 78.5A8 8 0 0 1 39.2 78.2L43.2 74.2A8 8 0 0 1 43.5 73.9L47.4 70.3A8 8 0 0 1 47.7 70L51.6 66.8A8 8 0 0 1 52 66.5L55.8 63.7A8 8 0 0 1 56.2 63.4L60 60.9A8 8 0 0 1 60.5 60.6L64.3 58.5A8 8 0 0 1 64.7 58.2L68.6 56.4A8 8 0 0 1 69 56.2L72.9 54.6A8 8 0 0 1 73.4 54.4L77.2 53.2A8 8 0 0 1 77.7 53L81.6 52A8 8 0 0 1 82.1 51.9L86.1 51.1A8 8 0 0 1 86.5 51L90.6 50.5A8 8 0 0 1 91 50.4L95.2 50.1A8 8 0 0 1 95.6 50.1L99.8 50A8 8 0 0 1 100.2 50L104.4 50.1A8 8 0 0 1 104.8 50.1L109 50.4A8 8 0 0 1 109.4 50.5L113.5 51A8 8 0 0 1 113.9 51.1L117.9 51.9A8 8 0 0 1 118.4 52L122.3 53A8 8 0 0 1 122.8 53.2L126.6 54.4A8 8 0 0 1 127.1 54.6L131 56.2A8 8 0 0 1 131.4 56.4L135.3 58.2A8 8 0 0 1 135.7 58.5L139.5 60.6A8 8 0 0 1 140 60.9L143.8 63.4A8 8 0 0 1 144.2 63.7L148 66.5A8 8 0 0 1 148.4 66.8L152.3 70A8 8 0 0 1 152.6 70.3L156.5 73.9A8 8 0 0 1 156.8 74.2L160.8 78.2A8 8 0 0 1 161 78.5L165 83A8 8 0 0 1 165.2 83.2L169.3 88.2A8 8 0 0 1 169.5 88.4L173.6 93.8A8 8 0 0 1 173.8 94L174.7 95.4A8 8 0 0 1 174.7 104.6L173.8 106A8 8 0 0 1 173.6 106.2L169.5 111.6A8 8 0 0 1 169.3 111.8L165.2 116.8A8 8 0 0 1 165 117L161 121.5A8 8 0 0 1 160.8 121.8L156.8 125.8A8 8 0 0 1 156.5 126.1L152.6 129.7A8 8 0 0 1 152.3 130L148.4 133.2A8 8 0 0 1 148 133.5L144.2 136.3A8 8 0 0 1 143.8 136.6L140 139.1A8 8 0 0 1 139.5 139.4L135.7 141.5A8 8 0 0 1 135.3 141.8L131.4 143.6A8 8 0 0 1 131 143.8L127.1 145.4A8 8 0 0 1 126.6 145.6L122.8 146.8A8 8 0 0 1 122.3 147L118.4 148A8 8 0 0 1 117.9 148.1L113.9 148.9A8 8 0 0 1 113.5 149L109.4 149.5A8 8 0 0 1 109 149.6L104.8 149.9A8 8 0 0 1 104.4 149.9L100.2 150A8 8 0 0 1 99.8 150L95.6 149.9A8 8 0 0 1 95.2 149.9L91 149.6A8 8 0 0 1 90.6 149.5L86.5 149A8 8 0 0 1 86.1 148.9L82.1 148.1A8 8 0 0 1 81.6 148L77.7 147A8 8 0 0 1 77.2 146.8L73.4 145.6A8 8 0 0 1 72.9 145.4L69 143.8A8 8 0 0 1 68.6 143.6L64.7 141.8A8 8 0 0 1 64.3 141.5L60.5 139.4A8 8 0 0 1 60 139.1L56.2 136.6A8 8 0 0 1 55.8 136.3L52 133.5A8 8 0 0 1 51.6 133.2L47.7 130A8 8 0 0 1 47.4 129.7L43.5 126.1A8 8 0 0 1 43.2 125.8L39.2 121.8A8 8 0 0 1 39 121.5L35 117A8 8 0 0 1 34.8 116.8L30.7 111.8A8 8 0 0 1 30.5 111.6L26.4 106.2A8 8 0 0 1 26.2 106Z\"/>\n<clipPath id=\"xs0\"><use href=\"#xp\" /></clipPath>\n<clipPath id=\"xL\"><rect x=\"-20\" y=\"-20\" width=\"120\" height=\"240\"/></clipPath><clipPath id=\"xR\"><rect x=\"100\" y=\"-20\" width=\"120\" height=\"240\"/></clipPath>\n<mask id=\"xmring\" maskUnits=\"userSpaceOnUse\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\"><g clip-path=\"url(#xs0)\"><use href=\"#xp\" fill=\"none\" stroke=\"#fff\" stroke-width=\"32\" stroke-linejoin=\"round\"/></g></mask><mask id=\"xmish\" maskUnits=\"userSpaceOnUse\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\"><g clip-path=\"url(#xs0)\"><use href=\"#xp\" fill=\"none\" stroke=\"#fff\" stroke-width=\"46\" stroke-linejoin=\"round\"/><use href=\"#xp\" fill=\"none\" stroke=\"#000\" stroke-width=\"32\" stroke-linejoin=\"round\"/></g></mask><mask id=\"xml12\" maskUnits=\"userSpaceOnUse\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\"><g clip-path=\"url(#xs0)\"><use href=\"#xp\" fill=\"none\" stroke=\"#fff\" stroke-width=\"25.1\" stroke-linejoin=\"round\"/><use href=\"#xp\" fill=\"none\" stroke=\"#000\" stroke-width=\"22.9\" stroke-linejoin=\"round\"/></g></mask><mask id=\"xml11\" maskUnits=\"userSpaceOnUse\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\"><g clip-path=\"url(#xs0)\"><use href=\"#xp\" fill=\"none\" stroke=\"#fff\" stroke-width=\"22.9\" stroke-linejoin=\"round\"/><use href=\"#xp\" fill=\"none\" stroke=\"#000\" stroke-width=\"21.1\" stroke-linejoin=\"round\"/></g></mask>\n\n\n\n<filter id=\"xbev\" filterUnits=\"userSpaceOnUse\" x=\"15.8\" y=\"42.2\" width=\"168.4\" height=\"115.6\"><feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"2.4\" result=\"b\"/><feSpecularLighting in=\"b\" surfaceScale=\"5\" specularConstant=\"1.15\" specularExponent=\"26\" lighting-color=\"#fff\" result=\"s\"><feDistantLight azimuth=\"225\" elevation=\"38\"/></feSpecularLighting><feComposite in=\"s\" in2=\"SourceAlpha\" operator=\"in\" result=\"si\"/><feComposite in=\"SourceGraphic\" in2=\"si\" operator=\"arithmetic\" k1=\"0\" k2=\"1\" k3=\".9\" k4=\"0\"/></filter>\n<filter id=\"xbevS\" x=\"-15%\" y=\"-15%\" width=\"130%\" height=\"130%\"><feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"1.3\" result=\"b\"/><feSpecularLighting in=\"b\" surfaceScale=\"3\" specularConstant=\"1\" specularExponent=\"22\" lighting-color=\"#fff\" result=\"s\"><feDistantLight azimuth=\"225\" elevation=\"42\"/></feSpecularLighting><feComposite in=\"s\" in2=\"SourceAlpha\" operator=\"in\" result=\"si\"/><feComposite in=\"SourceGraphic\" in2=\"si\" operator=\"arithmetic\" k1=\"0\" k2=\"1\" k3=\".75\" k4=\"0\"/><feDropShadow dx=\"0\" dy=\"1.6\" stdDeviation=\"1.2\" flood-color=\"#000\" flood-opacity=\".45\"/></filter>\n<filter id=\"xsoft\" x=\"-30%\" y=\"-30%\" width=\"160%\" height=\"160%\"><feGaussianBlur stdDeviation=\"3.2\"/></filter>\n\n<linearGradient id=\"xmt\" gradientUnits=\"userSpaceOnUse\" x1=\"38\" y1=\"26\" x2=\"162\" y2=\"174\"><stop offset=\"0\" stop-color=\"#F0FFD9\"/><stop offset=\".16\" stop-color=\"#CAF899\"/><stop offset=\".36\" stop-color=\"#9BF04B\"/><stop offset=\".5\" stop-color=\"#1A8045\"/><stop offset=\".6\" stop-color=\"#CAF899\"/><stop offset=\".8\" stop-color=\"#2DB85C\"/><stop offset=\"1\" stop-color=\"#1A8045\"/></linearGradient>\n<radialGradient id=\"xfd\" cx=\"50%\" cy=\"38%\" r=\"72%\"><stop offset=\"0\" stop-color=\"#2DB85C\"/><stop offset=\".55\" stop-color=\"#1A8045\"/><stop offset=\"1\" stop-color=\"#0B5233\"/></radialGradient>\n<linearGradient id=\"xgsh\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"66.2\" x2=\"0\" y2=\"133.8\"><stop offset=\"0\" stop-color=\"#000\" stop-opacity=\".65\"/><stop offset=\".45\" stop-color=\"#000\" stop-opacity=\"0\"/></linearGradient>\n<linearGradient id=\"xrim\" gradientUnits=\"userSpaceOnUse\" x1=\"40\" y1=\"30\" x2=\"160\" y2=\"170\"><stop offset=\"0\" stop-color=\"#fff\"/><stop offset=\".45\" stop-color=\"#fff\" stop-opacity=\".25\"/><stop offset=\"1\" stop-color=\"#CAF899\" stop-opacity=\".7\"/></linearGradient>\n\n\n\n<linearGradient id=\"xch\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#FFFFFF\"/><stop offset=\".42\" stop-color=\"#ECEEF5\"/><stop offset=\".52\" stop-color=\"#A3A8BA\"/><stop offset=\".66\" stop-color=\"#DADDE8\"/><stop offset=\"1\" stop-color=\"#F0FFD9\"/></linearGradient>\n<g id=\"xbody\">\n<use href=\"#xp\" fill=\"url(#xfd)\"/>\n<rect x=\"-20\" y=\"-20\" width=\"240\" height=\"240\" fill=\"url(#xgsh)\" mask=\"url(#xmish)\"/>\n<g filter=\"url(#xbev)\"><rect x=\"-20\" y=\"-20\" width=\"240\" height=\"240\" fill=\"url(#xmt)\" mask=\"url(#xmring)\"/></g>\n<rect class=\"fine\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\" fill=\"#0B5233\" fill-opacity=\".5\" mask=\"url(#xml12)\"/>\n<rect class=\"fine\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\" fill=\"#F0FFD9\" fill-opacity=\".35\" mask=\"url(#xml11)\"/>\n<ellipse cx=\"100\" cy=\"85.5\" rx=\"36\" ry=\"13.5\" fill=\"#9BF04B\" opacity=\".3\" filter=\"url(#xsoft)\"/>\n<g filter=\"url(#xbevS)\" fill=\"none\" stroke=\"url(#xch)\" stroke-linecap=\"round\"><path d=\"M55 90Q100 119.7 145 90\" stroke-width=\"9\"/><path d=\"M64.2 101.9L58.2 110.3M82 108.5L78.4 120.1M100 110.7L100 124.2M118 108.5L121.6 120.1M135.8 101.9L141.8 110.3\" stroke-width=\"5.2\"/></g>\n<g clip-path=\"url(#xs0)\"><rect x=\"0\" y=\"0\" width=\"100\" height=\"200\" fill=\"#fff\" opacity=\".1\"/><rect x=\"100\" y=\"0\" width=\"100\" height=\"200\" fill=\"#000\" opacity=\".12\"/></g>\n<use href=\"#xp\" fill=\"none\" stroke=\"url(#xrim)\" stroke-width=\"1.6\"/>\n<use href=\"#xp\" fill=\"none\" stroke=\"#000\" stroke-opacity=\".35\" stroke-width=\".8\"/>\n</g>\n</defs>\n\n\n<use class=\"halfL\" href=\"#xbody\" clip-path=\"url(#xL)\"/>\n<use class=\"halfR\" href=\"#xbody\" clip-path=\"url(#xR)\"/>\n<g class=\"seam\" clip-path=\"url(#xs0)\"><path class=\"fine\" d=\"M99.4 0V200\" stroke=\"#000\" stroke-opacity=\".5\" stroke-width=\"1.2\"/><path class=\"fine\" d=\"M100.8 0V200\" stroke=\"#fff\" stroke-opacity=\".28\" stroke-width=\".8\"/></g>\n</g><g class=\"sm\" transform=\"matrix(0.7882 0 0 0.7882 -14.8177 -14.8177)\"><defs><path id=\"ssp\" d=\"M25.3 104.6A8 8 0 0 1 25.3 95.4L26.2 94A8 8 0 0 1 26.4 93.8L30.5 88.4A8 8 0 0 1 30.7 88.2L34.8 83.2A8 8 0 0 1 35 83L39 78.5A8 8 0 0 1 39.2 78.2L43.2 74.2A8 8 0 0 1 43.5 73.9L47.4 70.3A8 8 0 0 1 47.7 70L51.6 66.8A8 8 0 0 1 52 66.5L55.8 63.7A8 8 0 0 1 56.2 63.4L60 60.9A8 8 0 0 1 60.5 60.6L64.3 58.5A8 8 0 0 1 64.7 58.2L68.6 56.4A8 8 0 0 1 69 56.2L72.9 54.6A8 8 0 0 1 73.4 54.4L77.2 53.2A8 8 0 0 1 77.7 53L81.6 52A8 8 0 0 1 82.1 51.9L86.1 51.1A8 8 0 0 1 86.5 51L90.6 50.5A8 8 0 0 1 91 50.4L95.2 50.1A8 8 0 0 1 95.6 50.1L99.8 50A8 8 0 0 1 100.2 50L104.4 50.1A8 8 0 0 1 104.8 50.1L109 50.4A8 8 0 0 1 109.4 50.5L113.5 51A8 8 0 0 1 113.9 51.1L117.9 51.9A8 8 0 0 1 118.4 52L122.3 53A8 8 0 0 1 122.8 53.2L126.6 54.4A8 8 0 0 1 127.1 54.6L131 56.2A8 8 0 0 1 131.4 56.4L135.3 58.2A8 8 0 0 1 135.7 58.5L139.5 60.6A8 8 0 0 1 140 60.9L143.8 63.4A8 8 0 0 1 144.2 63.7L148 66.5A8 8 0 0 1 148.4 66.8L152.3 70A8 8 0 0 1 152.6 70.3L156.5 73.9A8 8 0 0 1 156.8 74.2L160.8 78.2A8 8 0 0 1 161 78.5L165 83A8 8 0 0 1 165.2 83.2L169.3 88.2A8 8 0 0 1 169.5 88.4L173.6 93.8A8 8 0 0 1 173.8 94L174.7 95.4A8 8 0 0 1 174.7 104.6L173.8 106A8 8 0 0 1 173.6 106.2L169.5 111.6A8 8 0 0 1 169.3 111.8L165.2 116.8A8 8 0 0 1 165 117L161 121.5A8 8 0 0 1 160.8 121.8L156.8 125.8A8 8 0 0 1 156.5 126.1L152.6 129.7A8 8 0 0 1 152.3 130L148.4 133.2A8 8 0 0 1 148 133.5L144.2 136.3A8 8 0 0 1 143.8 136.6L140 139.1A8 8 0 0 1 139.5 139.4L135.7 141.5A8 8 0 0 1 135.3 141.8L131.4 143.6A8 8 0 0 1 131 143.8L127.1 145.4A8 8 0 0 1 126.6 145.6L122.8 146.8A8 8 0 0 1 122.3 147L118.4 148A8 8 0 0 1 117.9 148.1L113.9 148.9A8 8 0 0 1 113.5 149L109.4 149.5A8 8 0 0 1 109 149.6L104.8 149.9A8 8 0 0 1 104.4 149.9L100.2 150A8 8 0 0 1 99.8 150L95.6 149.9A8 8 0 0 1 95.2 149.9L91 149.6A8 8 0 0 1 90.6 149.5L86.5 149A8 8 0 0 1 86.1 148.9L82.1 148.1A8 8 0 0 1 81.6 148L77.7 147A8 8 0 0 1 77.2 146.8L73.4 145.6A8 8 0 0 1 72.9 145.4L69 143.8A8 8 0 0 1 68.6 143.6L64.7 141.8A8 8 0 0 1 64.3 141.5L60.5 139.4A8 8 0 0 1 60 139.1L56.2 136.6A8 8 0 0 1 55.8 136.3L52 133.5A8 8 0 0 1 51.6 133.2L47.7 130A8 8 0 0 1 47.4 129.7L43.5 126.1A8 8 0 0 1 43.2 125.8L39.2 121.8A8 8 0 0 1 39 121.5L35 117A8 8 0 0 1 34.8 116.8L30.7 111.8A8 8 0 0 1 30.5 111.6L26.4 106.2A8 8 0 0 1 26.2 106Z\"/><clipPath id=\"sss\"><use href=\"#ssp\" /></clipPath>\n<mask id=\"ssr\" maskUnits=\"userSpaceOnUse\" x=\"-20\" y=\"-20\" width=\"240\" height=\"240\"><g clip-path=\"url(#sss)\"><use href=\"#ssp\" fill=\"none\" stroke=\"#fff\" stroke-width=\"40\" stroke-linejoin=\"round\"/></g></mask>\n\n<linearGradient id=\"ssm\" gradientUnits=\"userSpaceOnUse\" x1=\"40\" y1=\"30\" x2=\"160\" y2=\"170\"><stop offset=\"0\" stop-color=\"#F0FFD9\"/><stop offset=\".3\" stop-color=\"#CAF899\"/><stop offset=\".62\" stop-color=\"#9BF04B\"/><stop offset=\"1\" stop-color=\"#2DB85C\"/></linearGradient>\n<linearGradient id=\"ssd\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0\" stop-color=\"#1A8045\"/><stop offset=\"1\" stop-color=\"#0B5233\"/></linearGradient>\n\n</defs>\n<use href=\"#ssp\" fill=\"url(#ssd)\"/><rect x=\"-20\" y=\"-20\" width=\"240\" height=\"240\" fill=\"url(#ssm)\" mask=\"url(#ssr)\"/><g fill=\"none\" stroke=\"#F4F6FB\" stroke-linecap=\"round\"><path d=\"M56,91Q100,121 144,91\" stroke-width=\"12\"/><path d=\"M70 105.4L62.1 115.7M100 112L100 125M130 105.4L137.9 115.7\" stroke-width=\"7\"/></g><use href=\"#ssp\" fill=\"none\" stroke=\"#0B5233\" stroke-width=\"7\" stroke-linejoin=\"round\"/></g></svg>");
 
   const UI_THEMES = ExtraPotionsCore.themes();
 
@@ -9571,7 +9602,7 @@ EXP.UI = (() => {
   });
 })();
 
-EXP.VERSION = '3.14.1';
+EXP.VERSION = '3.14.2';
 ExtraPotionsCore.registerDiagnosticsProduct('ward', EXP.VERSION);
 EXP.App = (() => {
   let scheduler, navigationCleanup, settingsCleanup, lifecycle;

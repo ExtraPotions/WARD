@@ -23,7 +23,7 @@ Supports Amazon, eBay, Etsy, Walmart, Target, Best Buy and Shopify stores. Essen
 
 ---
 
-[Usage](docs/usage.md) · [Changelog](CHANGELOG.md) · [Support](https://ko-fi.com/expdare) · [MIT License](LICENSE)
+[Usage](docs/usage.md) · [Your Data](docs/privacy.md) · [Changelog](CHANGELOG.md) · [Support](https://ko-fi.com/expdare) · [MIT License](LICENSE)
 
 Donations are optional. All features remain available without donating.
 

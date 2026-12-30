@@ -1,3 +1,10 @@
+## 3.14.2 - 2026-12-30
+
+- The icon is part of the script now. Before, every store page loaded it from GitHub, so GitHub could see which store you were on.
+- Report a Problem tells GitHub only the product and its version. A short report goes to your clipboard, for you to read and paste.
+- The update check is anonymous: your GitHub cookies stay out of it. After a Reset, no open store tab brings old settings back. The privacy page is corrected and now called Your Data.
+- Built on Core 3.19.4.
+
 ## 3.14.1 - 2026-12-28
 
 - A new icon: a green marquise with a closed eye, on the launcher, in the menu and in your script manager. The Shopify Store drawer shows the shopping bag icon instead of a gear.

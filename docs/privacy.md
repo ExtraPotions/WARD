@@ -1,23 +1,36 @@
-# WARD Privacy
+# Your Data
 
-WARD performs retailer detection, pattern decisions, page interventions, coupon verification, activity counting, and diagnostics locally in the browser.
+[Back to the README](../README.md)
 
-To reach Shopify stores, which share no common domain, WARD is listed for every https page. On a page that is not one of the named stores it waits until the page is parsed, checks for the markers Shopify writes into every storefront, and stops if they are absent. That check looks only for those markers in the page; nothing from those pages is stored or sent, and Shopify checkout pages and embedded frames are skipped.
+WARD has no server, no statistics and no ads. What it reads on a page stays in your browser.
 
-WARD does not collect or transmit:
+## What it reads
 
-- page or matched text;
-- product names, prices, sellers, availability, or delivery details;
-- account, payment, address, cart, checkout, or order data;
-- search terms, browsing history, coupon text, or coupon values;
-- copied DOM/HTML or full page URLs.
+- **In a supported store:** the page you have open, cart and checkout included, and the store's own pages embedded in it. WARD looks for prices, sellers, coupons, banners and pop-ups to hide, dim, recolor or explain.
+- **On every other https page:** Shopify stores share no common address, so WARD looks for the marks Shopify writes into its stores. Without them it stops there: it changes, keeps and sends nothing. It also stops on Shopify's checkout pages and in embedded pages.
 
-Seller Clarity reads brand, seller, shipping, and rating text from the current product or search page to build its notes. That text is not stored, logged, or sent. Brands you choose to trust are saved only as normalized names in WARD's local settings and are included in settings exports you create. So are the addresses of Shopify stores you turn WARD off for; diagnostics only count them.
+## What it keeps
 
-Activity contains local category/action/count/status/reason records only. Diagnostics contain bounded product/Core/adapter versions, page-type and detector/pattern IDs, confidence/action/safety states, coupon execution status, processing counts, and sanitized error codes.
+- **In your userscript manager:** your settings; the brands you trust; your protection reviews, each with the store (or "shopify") and the time; the addresses of pages where you allowed something; the addresses of Shopify stores you turned WARD off for; the installed version, the notices already shown and the last update check; and copies of older settings that WARD could not read or moved out of a store's storage.
+- **In the store's own browser storage:** the menu's size and last open section, and the last update check.
 
-Update notifications are on by default for new installs and can be turned off; existing installs keep their saved choice. While enabled, WARD requests only bounded release metadata from the configured ExtraPotions GitHub endpoint. No page, activity, coupon, or settings data is included.
+A store can read its own storage and what WARD changes in its page, so it can find out that WARD is installed.
 
-WARD loads no remote executable code, selector lists, fonts, images, analytics, or telemetry.
+**System → Reset All Settings** deletes what WARD keeps in your userscript manager. Only how often you reset it stays, so that a store tab you opened before can't bring old settings back. Such a tab saves none until you reload it. The rest goes when you clear the store's site data in your browser.
 
-Settings use isolated userscript-manager storage. WARD no longer mirrors settings into website localStorage. A prior page copy is preserved as exact bytes in a verified manager archive before that page copy is removed. If storage is unavailable, changes are marked temporary and existing records are kept.
+## What leaves your browser
+
+- **Update check:** WARD asks GitHub for its newest version: by itself at most every 12 hours and after an update, and when you switch the check on. It sends no cookies and nothing about you, your settings or the store. GitHub sees your internet address and browser, as every website does. Turn it off in **Look → Update Notifications**.
+- **Installing and updating:** your userscript manager gets WARD and its icon from GitHub.
+- **Dark store pages:** WARD loads the store's own style sheets a second time, without cookies, from where the store has them.
+- **Auto-Clip Coupons**, on Amazon: WARD presses Amazon's own coupon buttons, and Amazon sees that as your click. Turn it off in the **Amazon** section.
+
+## What you can share
+
+These copy text to your clipboard. It reaches nobody until you paste it somewhere, so read it first. Issues on GitHub are public.
+
+- **Report a Problem** opens GitHub with only the product and its version, and copies a short report: versions, status, other ExtraPotions products on the page, your browser and userscript manager, the store's address, the window size, changed settings with your protection reviews, and the last errors.
+- **Diagnostics → Copy** copies a longer one. It adds all settings, your language and display preferences, the kind of page (such as a product page) and what WARD did on it, how the page is built (counts, loading times, names and colors of its elements), and up to 100 messages and errors from its console. Trusted brands and saved addresses are only counted. WARD itself adds no page text, nothing from forms and no part of the address behind the store's name.
+- **Settings Transfer → Export** copies your settings with the trusted brands, the reviews and the saved addresses.
+
+From messages and errors, both reports take out links, paths, email addresses and what looks like sign-in data. The store writes its own messages, though, page text included, so no filter catches everything.
