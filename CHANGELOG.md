@@ -1,3 +1,10 @@
+## 5.0.0 - 2026-12-30
+
+- A new look: one menu, cut from the metal of WARD's icon, that unfolds from its tab. News appears in it too.
+- On This Page lists what WARD found by kind. Show a kind, protect it again or allow it on this page with one press.
+- Sync keeps your settings the same on all your devices, through a small service of your own or a file. Off until you set it up under System.
+- Gone: Protection Review with Missed Content, Explanation Detail, the coverage text and settings pasted as text. Settings still go out and come in as a file.
+
 ## 3.14.2 - 2026-12-30
 
 - The icon is part of the script now. Before, every store page loaded it from GitHub, so GitHub could see which store you were on.
